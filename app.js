@@ -35,6 +35,14 @@
     load(K_SET) || {});
   var board = load(K_BOARD);
   if (!validBoard(board)) board = window.AAC_buildDefault();
+  // Boards saved before version 2 carried whole phrases; icons now say just their word.
+  if (!(board.version >= 2)) {
+    (function strip(arr) {
+      arr.forEach(function (it) { if (it) { it.speak = ''; if (it.children) strip(it.children); } });
+    })(board.root);
+    board.version = 2;
+    save(K_BOARD, board);
+  }
 
   var path = [];          // stack of opened items (sub-grids)
   var swapFrom = null;    // { cells, i } while moving an icon
