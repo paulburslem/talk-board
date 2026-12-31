@@ -2,7 +2,7 @@
    Every icon says the word shown on it. Compact format for sub-grids:  "emoji Label|emoji Label|..."  */
 (function () {
   'use strict';
-  var N = 54, CFG = 8, BACK = 0, PARENT = 1;
+  var BACK = 0, PARENT = 1;
 
   // Colour coding loosely follows the Fitzgerald key used on many AAC boards.
   var C = {
@@ -18,9 +18,9 @@
     });
   }
   function page(items, isSub) {
-    var a = new Array(N).fill(null), k = 0;
-    for (var i = 0; i < N && k < items.length; i++) {
-      if (i === CFG || (isSub && (i === BACK || i === PARENT))) continue;
+    var a = [], k = 0;
+    for (var i = 0; k < items.length; i++) {
+      if (isSub && (i === BACK || i === PARENT)) { a[i] = null; continue; }
       a[i] = items[k++];
     }
     return a;
@@ -77,7 +77,7 @@
     var chat = kids(C.social, '😂 Funny|😎 Cool|😬 Uh-oh|🙊 Oops|😔 Sorry|🙂 Excuse me|😊 Welcome|👏 Bravo|🏃 Hurry|✋ Wait|🚫 Alone|⏸️ Break|🔇 Loud|👂 Listen|💬 Tell|🎉 Yay|🤷 Unsure|💡 Know');
 
     var root = [
-      // row 1 (the 9th cell is Setup)
+      // row 1
       it('🙋', 'I', C.people, people),
       it('👉', 'You', C.people),
       it('🤲', 'Want', C.verb, want),
@@ -86,6 +86,7 @@
       it('👎', 'Don\'t like', C.neg),
       it('➕', 'More', C.desc),
       it('🏁', 'All done', C.neg),
+      it('😔', 'Sorry', C.social),
       // row 2
       it('✅', 'Yes', C.social),
       it('❌', 'No', C.neg),

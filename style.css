@@ -1,11 +1,15 @@
 :root {
   --gap: 5px;
-  --barh: 0px; /* height of the edit-mode bar */
+  --cols: 9; --rows: 6;
+  --topoff: 0px;                       /* empty space above the top bar (Setup) */
+  --toph: clamp(52px, 10vmin, 88px);   /* height of the top bar */
+  --barh: 0px;                         /* height of the edit-mode bar */
+  --used: calc(var(--topoff) + var(--toph) + var(--barh));
   /* one "unit" = the smaller of a cell's width and height */
-  --u: min(calc(100vw / 9), calc((100vh - var(--barh)) / 6));
+  --u: min(calc(100vw / var(--cols)), calc((100vh - var(--used)) / var(--rows)));
 }
 @supports (height: 100dvh) {
-  :root { --u: min(calc(100vw / 9), calc((100dvh - var(--barh)) / 6)); }
+  :root { --u: min(calc(100vw / var(--cols)), calc((100dvh - var(--used)) / var(--rows))); }
 }
 html.editing { --barh: 54px; }
 
@@ -23,31 +27,68 @@ html, body {
 body { position: fixed; inset: 0; }
 
 /* Everything lives in #stage so the whole app can be turned on its side. */
-#stage { position: absolute; inset: 0; }
+#stage {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  padding-top: calc(env(safe-area-inset-top) + var(--topoff));
+}
+
+/* ---------- top bar: words so far, replay, Setup ---------- */
+#topbar {
+  flex: none; height: var(--toph);
+  display: flex; gap: var(--gap);
+  padding: var(--gap) max(var(--gap), env(safe-area-inset-right)) 0 max(var(--gap), env(safe-area-inset-left));
+  touch-action: none;
+}
+#msg {
+  flex: 1; min-width: 0; overflow: hidden;
+  display: flex; align-items: center; gap: calc(var(--toph) * 0.22);
+  padding: 0 calc(var(--toph) * 0.2);
+  background: #fff; color: #111; border: 2px solid rgba(0, 0, 0, 0.35); border-radius: 12px;
+  font-size: calc(var(--toph) * 0.34); font-weight: 700; white-space: nowrap;
+}
+#msg .w { flex: none; display: flex; align-items: center; gap: calc(var(--toph) * 0.07); }
+#msg .pic { font-size: calc(var(--toph) * 0.44); line-height: 1; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+#msg img.pic { height: calc(var(--toph) * 0.62); border-radius: 5px; }
+.tb, #setupBtn {
+  flex: none; position: relative; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border: 2px solid rgba(0, 0, 0, 0.35); border-radius: 12px; cursor: pointer;
+}
+.tb { width: calc(var(--toph) * 0.95); background: #cfd4dc; color: #111; font-size: calc(var(--toph) * 0.4); }
+.tb:active, #setupBtn.pressed { filter: brightness(0.85); }
+#msgPlay { width: calc(var(--toph) * 1.5); background: #2f7bff; font-size: calc(var(--toph) * 0.5); }
+#setupBtn { width: calc(var(--toph) * 1.3); background: #555b66; color: #fff; }
+#setupBtn * { pointer-events: none; }
+#setupBtn .pic { font-size: calc(var(--toph) * 0.4); line-height: 1.05; }
+#setupBtn .lbl { font-size: max(9px, calc(var(--toph) * 0.17)); font-weight: 700; }
+#setupBtn .bar { position: absolute; left: 0; bottom: 0; height: 12%; width: 0; background: #4cd964; }
+#setupBtn.holding .bar { width: 100%; transition: width 5s linear; }
+html.editing #setupBtn { background: #2e7d32; }
 
 /* Keep landscape: when the device is held upright, draw the board rotated a quarter turn. */
 @media (orientation: portrait) {
-  html.keep-landscape { --u: min(calc(100vh / 9), calc((100vw - var(--barh)) / 6)); }
+  html.keep-landscape { --u: min(calc(100vh / var(--cols)), calc((100vw - var(--used)) / var(--rows))); }
   html.keep-landscape #stage {
     inset: auto; top: 0; left: 100vw;
     width: 100vh; height: 100vw;
     transform-origin: top left; transform: rotate(90deg);
   }
   @supports (height: 100dvh) {
-    html.keep-landscape { --u: min(calc(100dvh / 9), calc((100vw - var(--barh)) / 6)); }
+    html.keep-landscape { --u: min(calc(100dvh / var(--cols)), calc((100vw - var(--used)) / var(--rows))); }
     html.keep-landscape #stage { width: 100dvh; }
   }
 }
 
 /* ---------- grid ---------- */
 #grid {
-  position: absolute; inset: 0;
+  flex: 1; min-height: 0; position: relative;
   display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
-  grid-template-rows: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
   gap: var(--gap);
   padding:
-    max(var(--gap), env(safe-area-inset-top))
+    var(--gap)
     max(var(--gap), env(safe-area-inset-right))
     max(var(--gap), env(safe-area-inset-bottom))
     max(var(--gap), env(safe-area-inset-left));
@@ -69,56 +110,53 @@ body { position: fixed; inset: 0; }
 }
 .cell * { pointer-events: none; }
 .cell .pic {
-  font-size: calc(var(--u) * 0.46);
-  line-height: 1.1;
+  font-size: calc(var(--u) * 0.6);
+  line-height: 1; margin-top: calc(var(--u) * 0.14);
   font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 }
 .cell img.pic {
-  height: calc(var(--u) * 0.56); max-width: 88%;
+  height: 76%; max-width: 94%; margin-top: calc(var(--u) * 0.12);
   object-fit: contain; border-radius: 6px;
 }
+/* the word sits along the top, outlined in white so it stays readable over the picture */
 .cell .lbl {
-  font-size: max(9px, calc(var(--u) * 0.15));
-  font-weight: 700; line-height: 1.2; text-align: center;
-  padding: 0 3px; max-width: 100%;
+  position: absolute; top: calc(var(--u) * 0.02); left: 0; right: 0; z-index: 1;
+  font-size: max(9px, calc(var(--u) * 0.155));
+  font-weight: 800; line-height: 1.15; text-align: center;
+  padding: 0 3px;
   overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  text-shadow:
+    -2px 0 0 #fff, 2px 0 0 #fff, 0 -2px 0 #fff, 0 2px 0 #fff,
+    -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff, 1.5px 1.5px 0 #fff,
+    0 0 4px #fff;
 }
 .cell.empty { background: #2a2d34; border-color: #363a43; cursor: default; }
 .cell.back { --c: #cfd4dc; }
-.cell.cfg { --c: #555b66; color: #fff; }
-.cell.cfg .pic { font-size: calc(var(--u) * 0.36); }
 
 /* folded corner = "hold me for more" */
 .cell.sub::after {
-  content: ""; position: absolute; top: 0; right: 0;
+  content: ""; position: absolute; bottom: 0; right: 0;
   border-style: solid;
-  border-width: 0 calc(var(--u) * 0.2) calc(var(--u) * 0.2) 0;
-  border-color: transparent rgba(0, 0, 0, 0.55) transparent transparent;
+  border-width: 0 0 calc(var(--u) * 0.2) calc(var(--u) * 0.2);
+  border-color: transparent transparent rgba(0, 0, 0, 0.55) transparent;
 }
 
 .cell.pressed { transform: scale(0.94); filter: brightness(0.88); }
 .cell.spoke { box-shadow: 0 0 0 4px #fff, 0 0 0 7px #2f7bff; z-index: 1; }
 .cell.swapsrc { outline: 4px dashed #ffb300; outline-offset: -4px; }
 
-/* 5-second hold progress on the Setup icon */
-.cell.cfg .bar {
-  position: absolute; left: 0; bottom: 0; height: 12%; width: 0;
-  background: #4cd964;
-}
-.cell.cfg.holding .bar { width: 100%; transition: width 5s linear; }
 
 /* ---------- disabled icons ---------- */
 .cell.off { opacity: 0.2; filter: grayscale(1); cursor: default; }
 html.editing .cell.off { opacity: 0.45; }
 html.editing .cell.off::before {
-  content: "OFF"; position: absolute; top: 4px; left: 6px;
+  content: "OFF"; position: absolute; bottom: 4px; left: 6px;
   font-size: max(9px, calc(var(--u) * 0.11)); font-weight: 800; color: #000;
 }
 
 /* ---------- edit mode ---------- */
-html.editing #grid { top: var(--barh); }
 #editbar {
-  position: absolute; top: 0; left: 0; right: 0; height: 54px;
+  flex: none; height: 54px;
   display: flex; align-items: center; gap: 10px; padding: 0 10px;
   background: #ffb300; color: #111; font-size: 16px;
 }
@@ -130,7 +168,6 @@ html.editing #grid { top: var(--barh); }
 }
 html.editing .cell.empty { border-style: dashed; border-color: #7a8090; cursor: pointer; }
 html.editing .cell.empty::before { content: "+"; color: #7a8090; font-size: calc(var(--u) * 0.4); font-weight: 300; }
-html.editing .cell.cfg { --c: #2e7d32; }
 .cell.dragsrc { opacity: 0.25; }
 .cell.droptarget { outline: 5px solid #2f7bff; outline-offset: -5px; }
 #ghost { position: fixed; z-index: 20; pointer-events: none; opacity: 0.9; }
@@ -240,3 +277,8 @@ html.editing .cell.cfg { --c: #2e7d32; }
   width: 44px; height: 44px; border-radius: 10px; border: 2px solid rgba(0, 0, 0, 0.35); cursor: pointer;
 }
 .swatches span.on { box-shadow: 0 0 0 3px #fff, 0 0 0 6px #2f7bff; }
+
+/* visual order inside #stage: top bar, edit bar, grid */
+#topbar { order: 0; }
+#editbar { order: 1; }
+#grid { order: 2; }

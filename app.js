@@ -2,16 +2,17 @@
   'use strict';
 
   /* ------------------------------------------------------------------
-     Layout: 9 x 6 = 54 cells, numbered left-to-right, top-to-bottom.
-     Cell 8 (top right) is always the Setup icon.
+     Layout: a grid of cells (9 x 6 unless changed in Setup), numbered left-to-right,
+     top-to-bottom. Each grid is stored as one list in that order, so changing the
+     number of columns re-flows the icons. The Setup button lives in the top bar.
      Cell 0 (top left) is the Back icon inside a sub-grid.
      Cell 1 inside a sub-grid repeats the icon that opened it ("Drink" then "Water").
      ------------------------------------------------------------------ */
-  var N = 54, CFG = 8, BACK = 0, PARENT = 1;
+  var BACK = 0, PARENT = 1;
   var CFG_HOLD_MS = 5000;
   // Version of this copy of the app. ALWAYS change this together with version.txt:
   // devices compare the two and reload themselves when they differ.
-  var BUILD = '8';
+  var BUILD = '9';
 
   var K_BOARD = 'aac.board.v1', K_SET = 'aac.settings.v1';
   var COLORS = window.AAC_COLORS;
@@ -19,6 +20,7 @@
 
   function $(s) { return document.querySelector(s); }
   var grid = $('#grid'), overlay = $('#overlay'), panel = $('#panel'), banner = $('#banner');
+  var msgEl = $('#msg'), setupBtn = $('#setupBtn');
   var editbar = $('#editbar'), holdmsg = $('#holdmsg'), holdtext = $('#holdtext'), holdfill = $('#holdfill');
 
   function esc(s) {
@@ -31,16 +33,17 @@
     try { localStorage.setItem(k, JSON.stringify(v)); return true; }
     catch (e) { alert('Could not save — storage is full. Try removing some photos.'); return false; }
   }
-  function validBoard(b) { return !!b && Array.isArray(b.root) && b.root.length === N; }
+  function validBoard(b) { return !!b && Array.isArray(b.root); }
 
   var settings = Object.assign(
-    { locked: false, voice: '', rate: 0.9, pitch: 1, holdMs: 600, homeAfter: false, landscape: true },
+    { locked: false, voice: '', rate: 0.9, pitch: 1, holdMs: 600, homeAfter: false, landscape: true,
+      cols: 9, rows: 6, topOffset: 0 },
     load(K_SET) || {});
   var board = load(K_BOARD);
   if (!validBoard(board)) board = window.AAC_buildDefault();
   // Brings a board saved by an older version of the app up to date.
   function migrate(b) {
-    var changed = false;
+    var changed = false, N = 54, CFG = 8; // the layout those older versions used
     function walk(arr, fn) { arr.forEach(function (it) { if (it) { fn(it); if (it.children) walk(it.children, fn); } }); }
     if (!(b.version >= 2)) { // icons used to carry whole phrases; now they say just their word
       walk(b.root, function (it) { it.speak = ''; });
@@ -98,7 +101,18 @@
   }
 
   function cells() { return path.length ? path[path.length - 1].children : board.root; }
-  function isReserved(i) { return i === CFG || (path.length > 0 && (i === BACK || i === PARENT)); }
+  function isReserved(i) { return path.length > 0 && (i === BACK || i === PARENT); }
+  function count() { return settings.cols * settings.rows; }
+  function applyGrid() {
+    settings.cols = Math.max(3, Math.min(12, Math.round(+settings.cols) || 9));
+    settings.rows = Math.max(2, Math.min(8, Math.round(+settings.rows) || 6));
+    settings.topOffset = Math.max(0, Math.min(200, Math.round(+settings.topOffset) || 0));
+    var st = document.documentElement.style;
+    st.setProperty('--cols', settings.cols);
+    st.setProperty('--rows', settings.rows);
+    st.setProperty('--topoff', settings.topOffset + 'px');
+  }
+  applyGrid();
   function saveBoard() { return save(K_BOARD, board); }
   function saveSettings() { return save(K_SET, settings); }
 
@@ -133,17 +147,15 @@
     ptrs.clear();
     if (drag) { if (drag.ghost) drag.ghost.remove(); drag = null; }
     cfgUp();
+    setupBtn.innerHTML = editMode
+      ? '<span class="pic">✅</span><span class="lbl">Done</span>'
+      : '<span class="pic">' + (settings.locked ? '🔒' : '⚙️') + '</span><span class="lbl">Setup</span><span class="bar"></span>';
     var cs = cells(), frag = document.createDocumentFragment();
-    for (var i = 0; i < N; i++) {
+    for (var i = 0, n = count(); i < n; i++) {
       var d = document.createElement('div');
       d.className = 'cell';
       d.dataset.i = i;
-      if (i === CFG) {
-        d.classList.add('cfg');
-        d.innerHTML = editMode
-          ? '<span class="pic">✅</span><span class="lbl">Done</span>'
-          : '<span class="pic">' + (settings.locked ? '🔒' : '⚙️') + '</span><span class="lbl">Setup</span><span class="bar"></span>';
-      } else if (path.length && i === BACK) {
+      if (path.length && i === BACK) {
         d.classList.add('back');
         d.innerHTML = '<span class="pic">⬅️</span><span class="lbl">Back</span>';
       } else if (path.length && i === PARENT) {
@@ -178,8 +190,8 @@
     if (modal || cfg.held || editMode) return;
     cfg.held = true;
     cfg.start = Date.now();
-    var el = cellEl(CFG);
-    if (el) { void el.offsetWidth; el.classList.add('holding'); }
+    void setupBtn.offsetWidth;
+    setupBtn.classList.add('holding');
     holdTick();
     cfg.tick = setInterval(holdTick, 50);
     cfg.timer = setTimeout(function () {
@@ -193,8 +205,7 @@
     clearTimeout(cfg.timer);
     clearInterval(cfg.tick);
     holdmsg.hidden = true;
-    var el = cellEl(CFG);
-    if (el) el.classList.remove('holding');
+    setupBtn.classList.remove('holding');
   }
   // Another cell was pressed while Setup is held down.
   function chord(i) {
@@ -209,12 +220,6 @@
     if (!el || modal) return;
     e.preventDefault();
     var i = +el.dataset.i;
-    if (i === CFG) {
-      if (editMode) { el.classList.add('pressed'); ptrs.set(e.pointerId, { i: i, el: el, exitTap: true }); }
-      else { ptrs.set(e.pointerId, { i: i, el: el, cfg: true }); cfgDown(); }
-      return;
-    }
-
     var p = { i: i, el: el, consumed: false, timer: null };
     ptrs.set(e.pointerId, p);
     if (cfg.held) { p.consumed = true; chord(i); return; }
@@ -250,19 +255,56 @@
     var p = ptrs.get(e.pointerId);
     if (!p) return;
     ptrs.delete(e.pointerId);
-    if (p.cfg) { cfgUp(); return; }
     clearTimeout(p.timer);
     p.el.classList.remove('pressed');
     if (p.dragging) { endDrag(p, cancelled); return; }
     if (cancelled || p.consumed || modal) return;
     var at = document.elementFromPoint(e.clientX, e.clientY);
     if (!at || !at.closest || at.closest('.cell') !== p.el) return; // slid off the icon
-    if (p.exitTap) { setEdit(false); return; }
     if (p.edit) { editTap(p.i); return; }
     activate(p.i);
   }
   window.addEventListener('pointerup', function (e) { pointerEnd(e, false); });
   window.addEventListener('pointercancel', function (e) { pointerEnd(e, true); });
+
+  /* ---------------- Setup button (top bar) ---------------- */
+  var cfgPtr = null, exitArmed = false;
+  setupBtn.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    if (modal) return;
+    if (editMode) { exitArmed = true; setupBtn.classList.add('pressed'); return; } // tap = Done
+    cfgPtr = e.pointerId;
+    cfgDown();
+  });
+  setupBtn.addEventListener('pointerup', function () {
+    setupBtn.classList.remove('pressed');
+    if (exitArmed) { exitArmed = false; setEdit(false); }
+  });
+  function cfgRelease(e) {
+    if (e.pointerId === cfgPtr) { cfgPtr = null; cfgUp(); }
+    if (e.type === 'pointercancel') { exitArmed = false; setupBtn.classList.remove('pressed'); }
+  }
+  window.addEventListener('pointerup', cfgRelease);
+  window.addEventListener('pointercancel', cfgRelease);
+
+  /* ---------------- message bar: the words pressed so far ---------------- */
+  var msg = [];
+  function renderMsg() {
+    msgEl.innerHTML = msg.map(function (m) {
+      return '<span class="w">' + picHtml(m) + '<span>' + esc(m.label) + '</span></span>';
+    }).join('');
+    msgEl.scrollLeft = msgEl.scrollWidth; // keep the newest word in view
+  }
+  function addWord(it) {
+    msg.push({ label: it.label || '', say: it.speak || it.label || '', emoji: it.emoji, image: it.image });
+    if (msg.length > 200) msg.shift();
+    renderMsg();
+  }
+  $('#msgPlay').addEventListener('click', function () {
+    speak(msg.map(function (m) { return m.say; }).join(' '));
+  });
+  $('#msgBack').addEventListener('click', function () { msg.pop(); renderMsg(); });
+  $('#msgClear').addEventListener('click', function () { msg = []; renderMsg(); });
 
   /* ---------------- edit mode: tap, and drag to move ---------------- */
   function editTap(i) {
@@ -303,7 +345,7 @@
     p.ghost.style.top = (e.clientY - p.gh / 2) + 'px';
     var at = document.elementFromPoint(e.clientX, e.clientY);
     var c = at && at.closest ? at.closest('#grid .cell') : null, j = c ? +c.dataset.i : -1;
-    if (j === p.i || j === CFG || (path.length && j === PARENT)) j = -1;
+    if (j === p.i || (path.length && j === PARENT)) j = -1;
     if (j === p.target) return;
     if (p.target >= 0) cellEl(p.target).classList.remove('droptarget');
     if (j >= 0) cellEl(j).classList.add('droptarget');
@@ -320,8 +362,8 @@
     if (!moving) return;
     if (path.length && to === BACK) {
       var deep = path.length > 1, up = deep ? path[path.length - 2].children : board.root, slot = -1;
-      for (var j = 0; j < N; j++) {
-        if (j === CFG || (deep && (j === BACK || j === PARENT))) continue;
+      for (var j = 0, n = count(); j < n; j++) {
+        if (deep && (j === BACK || j === PARENT)) continue;
         if (!up[j]) { slot = j; break; }
       }
       if (slot < 0) { alert('There is no empty space in the grid above.'); return; }
@@ -344,6 +386,7 @@
     var it = isParent ? path[path.length - 1] : cells()[i];
     if (!it || it.disabled) return;
     speak(it.speak || it.label);
+    addWord(it);
     if (settings.homeAfter && path.length && !isParent) {
       path = [];
       render();
@@ -436,6 +479,12 @@
       '<label>Hold time to open a sub-grid <small id="mHoldV"></small><input id="mHold" type="range" min="300" max="2000" step="100" value="' + settings.holdMs + '"></label>' +
       '<label class="chk"><input id="mHome" type="checkbox"' + (settings.homeAfter ? ' checked' : '') + '> Return to the main grid after speaking from a sub-grid</label>' +
 
+      '<h3>Grid</h3>' +
+      '<label>Columns <small id="mColsV"></small><input id="mCols" type="range" min="3" max="12" step="1" value="' + settings.cols + '"></label>' +
+      '<label>Rows <small id="mRowsV"></small><input id="mRows" type="range" min="2" max="8" step="1" value="' + settings.rows + '"></label>' +
+      '<label>Space above the top bar <small id="mTopV"></small><input id="mTop" type="range" min="0" max="200" step="2" value="' + settings.topOffset + '"></label>' +
+      '<p><small>Icons keep their order, so changing the number of columns re-flows the rows. Icons that no longer fit are kept and come back when the grid is made bigger.</small></p>' +
+
       '<h3>Screen</h3>' +
       '<label class="chk"><input id="mLand" type="checkbox"' + (settings.landscape ? ' checked' : '') + '> Always show the board in landscape, even when the tablet is held upright</label>' +
 
@@ -454,6 +503,9 @@
       panel.querySelector('#mRateV').textContent = '(' + (+settings.rate).toFixed(2) + '×)';
       panel.querySelector('#mPitchV').textContent = '(' + (+settings.pitch).toFixed(2) + ')';
       panel.querySelector('#mHoldV').textContent = '(' + (settings.holdMs / 1000).toFixed(1) + ' s)';
+      panel.querySelector('#mColsV').textContent = '(' + settings.cols + ')';
+      panel.querySelector('#mRowsV').textContent = '(' + settings.rows + ')';
+      panel.querySelector('#mTopV').textContent = '(' + settings.topOffset + ' px)';
     }
     labels();
 
@@ -469,6 +521,12 @@
     on('mRate', 'input', function (e) { settings.rate = +e.target.value; labels(); saveSettings(); });
     on('mPitch', 'input', function (e) { settings.pitch = +e.target.value; labels(); saveSettings(); });
     on('mHold', 'input', function (e) { settings.holdMs = +e.target.value; labels(); saveSettings(); });
+    function gridSet(key) {
+      return function (e) { settings[key] = +e.target.value; applyGrid(); labels(); saveSettings(); render(); };
+    }
+    on('mCols', 'input', gridSet('cols'));
+    on('mRows', 'input', gridSet('rows'));
+    on('mTop', 'input', gridSet('topOffset'));
     on('mHome', 'change', function (e) { settings.homeAfter = e.target.checked; saveSettings(); });
     on('mLand', 'change', function (e) { settings.landscape = e.target.checked; saveSettings(); applyLandscape(); });
     on('mTest', 'click', function () { speak('Hello, this is my voice.'); });
@@ -639,7 +697,7 @@
     function commit(forceSub) {
       read();
       var wantSub = forceSub || q('eSub').checked;
-      if (wantSub && !it.children) it.children = new Array(N).fill(null);
+      if (wantSub && !it.children) it.children = [];
       if (!wantSub && it.children) {
         if (it.children.some(Boolean) && !confirm('Remove this icon\'s sub-grid and everything in it?')) return false;
         delete it.children;
