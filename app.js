@@ -5,12 +5,13 @@
      Layout: 9 x 6 = 54 cells, numbered left-to-right, top-to-bottom.
      Cell 8 (top right) is always the Setup icon.
      Cell 0 (top left) is the Back icon inside a sub-grid.
+     Cell 1 inside a sub-grid repeats the icon that opened it ("Drink" then "Water").
      ------------------------------------------------------------------ */
-  var N = 54, CFG = 8, BACK = 0;
+  var N = 54, CFG = 8, BACK = 0, PARENT = 1;
   var CFG_HOLD_MS = 5000;
   // Version of this copy of the app. ALWAYS change this together with version.txt:
   // devices compare the two and reload themselves when they differ.
-  var BUILD = '6';
+  var BUILD = '7';
 
   var K_BOARD = 'aac.board.v1', K_SET = 'aac.settings.v1';
   var COLORS = window.AAC_COLORS;
@@ -36,14 +37,31 @@
     load(K_SET) || {});
   var board = load(K_BOARD);
   if (!validBoard(board)) board = window.AAC_buildDefault();
-  // Boards saved before version 2 carried whole phrases; icons now say just their word.
-  if (!(board.version >= 2)) {
-    (function strip(arr) {
-      arr.forEach(function (it) { if (it) { it.speak = ''; if (it.children) strip(it.children); } });
-    })(board.root);
-    board.version = 2;
-    save(K_BOARD, board);
+  // Brings a board saved by an older version of the app up to date.
+  function migrate(b) {
+    var changed = false;
+    function walk(arr, fn) { arr.forEach(function (it) { if (it) { fn(it); if (it.children) walk(it.children, fn); } }); }
+    if (!(b.version >= 2)) { // icons used to carry whole phrases; now they say just their word
+      walk(b.root, function (it) { it.speak = ''; });
+      b.version = 2; changed = true;
+    }
+    if (!(b.version >= 3)) { // cell 1 of every sub-grid now repeats its parent: slide icons along to free it
+      walk(b.root, function (it) {
+        var c = it.children, j, gap = -1;
+        if (!c || !c[PARENT]) return;
+        for (j = PARENT + 1; j < N; j++) { if (j !== CFG && !c[j]) { gap = j; break; } }
+        if (gap < 0) return; // completely full: leave it as it is
+        for (j = gap; j > PARENT; j--) {
+          if (j === CFG) continue;
+          c[j] = c[j - 1 === CFG ? j - 2 : j - 1];
+        }
+        c[PARENT] = null;
+      });
+      b.version = 3; changed = true;
+    }
+    return changed;
   }
+  if (migrate(board)) save(K_BOARD, board);
 
   // Keep landscape: CSS turns the board sideways when the device is upright (works everywhere,
   // including iPad); where the browser allows a real orientation lock (Android), ask for that too.
@@ -64,7 +82,7 @@
   var cfg = { held: false, timer: null };
 
   function cells() { return path.length ? path[path.length - 1].children : board.root; }
-  function isReserved(i) { return i === CFG || (path.length > 0 && i === BACK); }
+  function isReserved(i) { return i === CFG || (path.length > 0 && (i === BACK || i === PARENT)); }
   function saveBoard() { return save(K_BOARD, board); }
   function saveSettings() { return save(K_SET, settings); }
 
@@ -109,6 +127,10 @@
       } else if (path.length && i === BACK) {
         d.classList.add('back');
         d.innerHTML = '<span class="pic">⬅️</span><span class="lbl">Back</span>';
+      } else if (path.length && i === PARENT) {
+        var par = path[path.length - 1];
+        d.style.setProperty('--c', par.color || '#fff');
+        d.innerHTML = picHtml(par) + '<span class="lbl">' + esc(par.label || '') + '</span>';
       } else if (cs[i]) {
         var it = cs[i];
         d.style.setProperty('--c', it.color || '#fff');
@@ -193,11 +215,12 @@
 
   function activate(i) {
     if (path.length && i === BACK) { goBack(); return; }
-    if (swapFrom) { finishSwap(i); return; }
-    var it = cells()[i];
+    var isParent = path.length > 0 && i === PARENT;
+    if (swapFrom) { if (!isParent) finishSwap(i); return; }
+    var it = isParent ? path[path.length - 1] : cells()[i];
     if (!it) return;
     speak(it.speak || it.label);
-    if (settings.homeAfter && path.length) {
+    if (settings.homeAfter && path.length && !isParent) {
       path = [];
       render();
       return;
@@ -354,6 +377,7 @@
         if (!validBoard(b)) { alert('That file is not a Talk Board backup.'); return; }
         if (!confirm('Replace the current board with this backup?')) return;
         board = b; path = [];
+        migrate(board);
         saveBoard(); closeModal(); render();
       };
       r.readAsText(f);

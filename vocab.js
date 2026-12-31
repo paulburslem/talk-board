@@ -2,7 +2,7 @@
    Every icon says the word shown on it. Compact format for sub-grids:  "emoji Label|emoji Label|..."  */
 (function () {
   'use strict';
-  var N = 54, CFG = 8, BACK = 0;
+  var N = 54, CFG = 8, BACK = 0, PARENT = 1;
 
   // Colour coding loosely follows the Fitzgerald key used on many AAC boards.
   var C = {
@@ -20,7 +20,7 @@
   function page(items, isSub) {
     var a = new Array(N).fill(null), k = 0;
     for (var i = 0; i < N && k < items.length; i++) {
-      if (i === CFG || (isSub && i === BACK)) continue;
+      if (i === CFG || (isSub && (i === BACK || i === PARENT))) continue;
       a[i] = items[k++];
     }
     return a;
@@ -137,7 +137,7 @@
       it('🔢', 'Numbers', C.desc, numbers),
       it('💬', 'Chat', C.social, chat)
     ];
-    return { version: 2, root: page(root, false) };
+    return { version: 3, root: page(root, false) };
   }
 
   window.AAC_COLORS = C;
