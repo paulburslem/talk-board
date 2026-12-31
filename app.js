@@ -8,6 +8,9 @@
      ------------------------------------------------------------------ */
   var N = 54, CFG = 8, BACK = 0;
   var CFG_HOLD_MS = 5000;
+  // Version of this copy of the app. ALWAYS change this together with version.txt:
+  // devices compare the two and reload themselves when they differ.
+  var BUILD = '5';
 
   var K_BOARD = 'aac.board.v1', K_SET = 'aac.settings.v1';
   var COLORS = window.AAC_COLORS;
@@ -276,6 +279,10 @@
       '<button id="mReset" class="danger">Reset to the starter board</button></div>' +
       '<input id="mFile" type="file" accept="application/json,.json" hidden>' +
 
+      '<h3>Updates</h3>' +
+      '<p>Version ' + esc(BUILD) + '. The board checks for a newer version by itself and reloads when nobody is using it. <span id="mUpdV"></span></p>' +
+      '<div class="btns"><button id="mUpdate">Check for updates</button><button id="mReload">Reload the board</button></div>' +
+
       '<div class="btns end"><button id="mClose" class="primary">Done</button></div>');
 
     function labels() {
@@ -300,6 +307,15 @@
     on('mHome', 'change', function (e) { settings.homeAfter = e.target.checked; saveSettings(); });
     on('mTest', 'click', function () { speak('Hello, this is my voice.'); });
     on('mClose', 'click', function () { closeModal(); render(); });
+    function updMsg(t) { var el = panel.querySelector('#mUpdV'); if (el) el.innerHTML = '<b>' + esc(t) + '</b>'; }
+    on('mUpdate', 'click', function () {
+      updMsg('Checking…');
+      checkUpdate().then(function (newer) {
+        if (newer) { updMsg('Updating to version ' + remoteBuild + '…'); applyUpdate(true); }
+        else updMsg('This is the latest version.');
+      }, function () { updMsg('Could not check — is the internet connected?'); });
+    });
+    on('mReload', 'click', function () { updMsg('Reloading…'); applyUpdate(true); });
 
     on('mExport', 'click', function () {
       var blob = new Blob([JSON.stringify(board)], { type: 'application/json' });
@@ -472,8 +488,59 @@
   } catch (e) { /* ignore */ }
 
   window.addEventListener('beforeunload', function (e) {
-    if (settings.locked) { e.preventDefault(); e.returnValue = ''; }
+    if (settings.locked && !reloading) { e.preventDefault(); e.returnValue = ''; }
   });
+
+  /* ---------------- updates ---------------- */
+  var remoteBuild = null, reloading = false, lastTouch = Date.now(), autoTimer = null;
+  var APP_FILES = ['./', 'index.html', 'style.css', 'vocab.js', 'app.js'];
+  window.addEventListener('pointerdown', function () { lastTouch = Date.now(); }, true);
+
+  // Resolves true when the server has a different version from the one running here.
+  function checkUpdate() {
+    return fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('version check failed');
+      return r.text();
+    }).then(function (t) {
+      remoteBuild = t.trim();
+      return !!remoteBuild && remoteBuild !== BUILD;
+    });
+  }
+  // Pull fresh copies of every file past all caches, then reload.
+  function applyUpdate(force) {
+    if (reloading) return;
+    var tried = null;
+    try { tried = sessionStorage.getItem('aac.triedBuild'); } catch (e) { /* ignore */ }
+    if (!force && tried === remoteBuild) return; // already reloaded for this version once; don't loop
+    try { sessionStorage.setItem('aac.triedBuild', remoteBuild || ''); } catch (e) { /* ignore */ }
+    reloading = true;
+    var sw = navigator.serviceWorker && navigator.serviceWorker.getRegistration
+      ? navigator.serviceWorker.getRegistration().then(function (r) { return r && r.update(); }).catch(function () {})
+      : Promise.resolve();
+    var files = Promise.all(APP_FILES.map(function (f) {
+      return fetch(f, { cache: 'reload' }).catch(function () {});
+    }));
+    var go = function () { location.reload(); };
+    Promise.all([sw, files]).then(go, go);
+    setTimeout(go, 8000); // never get stuck waiting on a slow connection
+  }
+  // Automatic path: wait until nobody has touched the board for a while and nothing is being edited.
+  function autoUpdate() {
+    clearTimeout(autoTimer);
+    if (modal || swapFrom || Date.now() - lastTouch < 20000) { autoTimer = setTimeout(autoUpdate, 5000); return; }
+    applyUpdate(false);
+  }
+  function backgroundCheck() {
+    if (document.visibilityState !== 'visible' || reloading) return;
+    checkUpdate().then(function (newer) { if (newer) autoUpdate(); }, function () {});
+  }
+  if (/^https?:$/.test(location.protocol)) {
+    setTimeout(backgroundCheck, 3000);
+    setInterval(backgroundCheck, 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', backgroundCheck);
+    window.addEventListener('pageshow', backgroundCheck);
+    window.addEventListener('online', backgroundCheck);
+  }
 
   // Keep the screen awake while the board is showing.
   var wake = null;

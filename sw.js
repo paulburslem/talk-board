@@ -1,5 +1,5 @@
 /* Offline support: try the network first (so updates arrive), fall back to the saved copy. */
-var CACHE = 'talk-board-v3';
+var CACHE = 'talk-board-v4';
 var FILES = ['./', 'index.html', 'style.css', 'vocab.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', function (e) {
@@ -14,9 +14,12 @@ self.addEventListener('activate', function (e) {
 
 self.addEventListener('fetch', function (e) {
   var req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  var url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
+  if (/version\.txt$/.test(url.pathname)) return; // the update check always goes straight to the network
   e.respondWith(
-    fetch(req).then(function (res) {
+    // 'no-cache' makes the browser re-check with the server instead of trusting its own stale copy
+    fetch(req.url, { cache: 'no-cache' }).then(function (res) {
       if (res && res.ok) {
         var copy = res.clone();
         caches.open(CACHE).then(function (c) { c.put(req, copy); });
