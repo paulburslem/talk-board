@@ -1,5 +1,5 @@
 /* Offline support: try the network first (so updates arrive), fall back to the saved copy. */
-var CACHE = 'talk-board-v2';
+var CACHE = 'talk-board-v3';
 var FILES = ['./', 'index.html', 'style.css', 'vocab.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', function (e) {

@@ -8,8 +8,6 @@
      ------------------------------------------------------------------ */
   var N = 54, CFG = 8, BACK = 0;
   var CFG_HOLD_MS = 5000;
-  // While locked: hold Setup, then tap these cells in order (top-left, bottom-left, bottom-right).
-  var UNLOCK = [0, 45, 53];
 
   var K_BOARD = 'aac.board.v1', K_SET = 'aac.settings.v1';
   var COLORS = window.AAC_COLORS;
@@ -48,7 +46,7 @@
   var swapFrom = null;    // { cells, i } while moving an icon
   var modal = false;
   var ptrs = new Map();   // active pointers on the grid
-  var cfg = { held: false, timer: null, combo: [] };
+  var cfg = { held: false, timer: null };
 
   function cells() { return path.length ? path[path.length - 1].children : board.root; }
   function isReserved(i) { return i === CFG || (path.length > 0 && i === BACK); }
@@ -112,34 +110,27 @@
   }
   function cellEl(i) { return grid.children[i]; }
 
-  /* ---------------- Setup icon: hold / chord / unlock combination ---------------- */
+  /* ---------------- Setup icon: hold 5 s (menu, or unlock when locked) / chord to edit ---------------- */
   function cfgDown() {
     if (modal || cfg.held) return;
     cfg.held = true;
-    cfg.combo = [];
-    if (!settings.locked) {
-      var el = cellEl(CFG);
-      if (el) { void el.offsetWidth; el.classList.add('holding'); }
-      cfg.timer = setTimeout(function () { cfgUp(); openMenu(); }, CFG_HOLD_MS);
-    }
+    var el = cellEl(CFG);
+    if (el) { void el.offsetWidth; el.classList.add('holding'); }
+    cfg.timer = setTimeout(function () {
+      cfgUp();
+      if (settings.locked) { settings.locked = false; saveSettings(); render(); } // 5 s hold unlocks
+      else openMenu();
+    }, CFG_HOLD_MS);
   }
   function cfgUp() {
     cfg.held = false;
-    cfg.combo = [];
     clearTimeout(cfg.timer);
     var el = cellEl(CFG);
     if (el) el.classList.remove('holding');
   }
   // Another cell was pressed while Setup is held down.
   function chord(i) {
-    if (settings.locked) {
-      cfg.combo.push(i);
-      var k = cfg.combo.length - 1;
-      if (cfg.combo[k] !== UNLOCK[k]) { cfg.combo = (i === UNLOCK[0]) ? [i] : []; return; }
-      if (cfg.combo.length === UNLOCK.length) { cfgUp(); openMenu(); }
-      return;
-    }
-    if (isReserved(i)) return;
+    if (settings.locked || isReserved(i)) return; // no editing while locked
     cfgUp();
     openEditor(i);
   }
@@ -265,11 +256,8 @@
       'On a computer, hold the <b>C</b> key instead of the Setup icon.</p>' +
 
       '<h3>Lock</h3>' +
-      (settings.locked
-        ? '<p>The board is <b>locked</b>. Editing and the 5-second Setup hold are switched off.</p>'
-        : '<p>Locking switches off editing and the 5-second Setup hold, and goes full screen where the device allows it.</p>') +
-      '<p class="note"><b>To get back here while locked:</b> hold the Setup icon and, without letting go, tap the ' +
-      '<b>top-left</b>, then <b>bottom-left</b>, then <b>bottom-right</b> cells.</p>' +
+      '<p>Locking switches off icon editing and this menu, and goes full screen where the device allows it.</p>' +
+      '<p class="note"><b>To unlock:</b> hold the lock icon (top right) for 5 seconds.</p>' +
       '<div class="btns"><button id="mLock" class="primary">' + (settings.locked ? '🔓 Unlock the board' : '🔒 Lock the board') + '</button>' +
       (reqFs ? '<button id="mFs">Full screen</button>' : '') + '</div>' +
 
