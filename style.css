@@ -20,6 +20,23 @@ html, body {
 }
 body { position: fixed; inset: 0; }
 
+/* Everything lives in #stage so the whole app can be turned on its side. */
+#stage { position: absolute; inset: 0; }
+
+/* Keep landscape: when the device is held upright, draw the board rotated a quarter turn. */
+@media (orientation: portrait) {
+  html.keep-landscape { --u: min(calc(100vh / 9), calc(100vw / 6)); }
+  html.keep-landscape #stage {
+    inset: auto; top: 0; left: 100vw;
+    width: 100vh; height: 100vw;
+    transform-origin: top left; transform: rotate(90deg);
+  }
+  @supports (height: 100dvh) {
+    html.keep-landscape { --u: min(calc(100dvh / 9), calc(100vw / 6)); }
+    html.keep-landscape #stage { width: 100dvh; }
+  }
+}
+
 /* ---------- grid ---------- */
 #grid {
   position: absolute; inset: 0;

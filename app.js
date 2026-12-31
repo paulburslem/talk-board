@@ -10,7 +10,7 @@
   var CFG_HOLD_MS = 5000;
   // Version of this copy of the app. ALWAYS change this together with version.txt:
   // devices compare the two and reload themselves when they differ.
-  var BUILD = '5';
+  var BUILD = '6';
 
   var K_BOARD = 'aac.board.v1', K_SET = 'aac.settings.v1';
   var COLORS = window.AAC_COLORS;
@@ -32,7 +32,7 @@
   function validBoard(b) { return !!b && Array.isArray(b.root) && b.root.length === N; }
 
   var settings = Object.assign(
-    { locked: false, voice: '', rate: 0.9, pitch: 1, holdMs: 600, homeAfter: false },
+    { locked: false, voice: '', rate: 0.9, pitch: 1, holdMs: 600, homeAfter: false, landscape: true },
     load(K_SET) || {});
   var board = load(K_BOARD);
   if (!validBoard(board)) board = window.AAC_buildDefault();
@@ -44,6 +44,18 @@
     board.version = 2;
     save(K_BOARD, board);
   }
+
+  // Keep landscape: CSS turns the board sideways when the device is upright (works everywhere,
+  // including iPad); where the browser allows a real orientation lock (Android), ask for that too.
+  function applyLandscape() {
+    document.documentElement.classList.toggle('keep-landscape', !!settings.landscape);
+    try {
+      var o = screen.orientation;
+      if (o && o.lock && settings.landscape) { var r = o.lock('landscape'); if (r && r.catch) r.catch(function () {}); }
+      else if (o && o.unlock && !settings.landscape) o.unlock();
+    } catch (e) { /* not supported */ }
+  }
+  applyLandscape();
 
   var path = [];          // stack of opened items (sub-grids)
   var swapFrom = null;    // { cells, i } while moving an icon
@@ -238,7 +250,10 @@
   var fsEl = document.documentElement;
   var reqFs = fsEl.requestFullscreen || fsEl.webkitRequestFullscreen;
   function goFullscreen() {
-    try { var r = reqFs && reqFs.call(fsEl); if (r && r.catch) r.catch(function () {}); } catch (e) { /* not supported */ }
+    try {
+      var r = reqFs && reqFs.call(fsEl);
+      if (r && r.then) r.then(applyLandscape, function () {}); // a real orientation lock needs full screen
+    } catch (e) { /* not supported */ }
   }
 
   function openMenu() {
@@ -274,6 +289,9 @@
       '<label>Hold time to open a sub-grid <small id="mHoldV"></small><input id="mHold" type="range" min="300" max="2000" step="100" value="' + settings.holdMs + '"></label>' +
       '<label class="chk"><input id="mHome" type="checkbox"' + (settings.homeAfter ? ' checked' : '') + '> Return to the main grid after speaking from a sub-grid</label>' +
 
+      '<h3>Screen</h3>' +
+      '<label class="chk"><input id="mLand" type="checkbox"' + (settings.landscape ? ' checked' : '') + '> Always show the board in landscape, even when the tablet is held upright</label>' +
+
       '<h3>Board</h3>' +
       '<div class="btns"><button id="mExport">Save a backup file</button><button id="mImport">Load a backup file</button>' +
       '<button id="mReset" class="danger">Reset to the starter board</button></div>' +
@@ -305,6 +323,7 @@
     on('mPitch', 'input', function (e) { settings.pitch = +e.target.value; labels(); saveSettings(); });
     on('mHold', 'input', function (e) { settings.holdMs = +e.target.value; labels(); saveSettings(); });
     on('mHome', 'change', function (e) { settings.homeAfter = e.target.checked; saveSettings(); });
+    on('mLand', 'change', function (e) { settings.landscape = e.target.checked; saveSettings(); applyLandscape(); });
     on('mTest', 'click', function () { speak('Hello, this is my voice.'); });
     on('mClose', 'click', function () { closeModal(); render(); });
     function updMsg(t) { var el = panel.querySelector('#mUpdV'); if (el) el.innerHTML = '<b>' + esc(t) + '</b>'; }
