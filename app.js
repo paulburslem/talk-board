@@ -11,7 +11,7 @@
   var CFG_HOLD_MS = 5000;
   // Version of this copy of the app. ALWAYS change this together with version.txt:
   // devices compare the two and reload themselves when they differ.
-  var BUILD = '7';
+  var BUILD = '8';
 
   var K_BOARD = 'aac.board.v1', K_SET = 'aac.settings.v1';
   var COLORS = window.AAC_COLORS;
@@ -19,6 +19,7 @@
 
   function $(s) { return document.querySelector(s); }
   var grid = $('#grid'), overlay = $('#overlay'), panel = $('#panel'), banner = $('#banner');
+  var editbar = $('#editbar'), holdmsg = $('#holdmsg'), holdtext = $('#holdtext'), holdfill = $('#holdfill');
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -79,7 +80,22 @@
   var swapFrom = null;    // { cells, i } while moving an icon
   var modal = false;
   var ptrs = new Map();   // active pointers on the grid
-  var cfg = { held: false, timer: null };
+  var cfg = { held: false, timer: null, tick: null, start: 0 };
+  var editMode = false;   // drag to move, hold to edit
+  var drag = null;        // the pointer currently dragging an icon
+
+  // True when the board is drawn turned a quarter turn (keep-landscape on an upright device).
+  function turned() {
+    return document.documentElement.classList.contains('keep-landscape') &&
+      !!window.matchMedia && window.matchMedia('(orientation: portrait)').matches;
+  }
+  function setEdit(on) {
+    editMode = !!on;
+    document.documentElement.classList.toggle('editing', editMode);
+    editbar.hidden = !editMode;
+    if (swapFrom) { swapFrom = null; banner.hidden = true; }
+    render();
+  }
 
   function cells() { return path.length ? path[path.length - 1].children : board.root; }
   function isReserved(i) { return i === CFG || (path.length > 0 && (i === BACK || i === PARENT)); }
@@ -115,6 +131,7 @@
   function render() {
     ptrs.forEach(function (p) { clearTimeout(p.timer); });
     ptrs.clear();
+    if (drag) { if (drag.ghost) drag.ghost.remove(); drag = null; }
     cfgUp();
     var cs = cells(), frag = document.createDocumentFragment();
     for (var i = 0; i < N; i++) {
@@ -123,7 +140,9 @@
       d.dataset.i = i;
       if (i === CFG) {
         d.classList.add('cfg');
-        d.innerHTML = '<span class="pic">' + (settings.locked ? '🔒' : '⚙️') + '</span><span class="lbl">Setup</span><span class="bar"></span>';
+        d.innerHTML = editMode
+          ? '<span class="pic">✅</span><span class="lbl">Done</span>'
+          : '<span class="pic">' + (settings.locked ? '🔒' : '⚙️') + '</span><span class="lbl">Setup</span><span class="bar"></span>';
       } else if (path.length && i === BACK) {
         d.classList.add('back');
         d.innerHTML = '<span class="pic">⬅️</span><span class="lbl">Back</span>';
@@ -136,6 +155,7 @@
         d.style.setProperty('--c', it.color || '#fff');
         d.innerHTML = picHtml(it) + '<span class="lbl">' + esc(it.label || '') + '</span>';
         if (it.children) d.classList.add('sub');
+        if (it.disabled) d.classList.add('off');
       } else {
         d.classList.add('empty');
       }
@@ -147,21 +167,32 @@
   }
   function cellEl(i) { return grid.children[i]; }
 
-  /* ---------------- Setup icon: hold 5 s (menu, or unlock when locked) / chord to edit ---------------- */
+  /* ---------------- Setup icon: hold 5 s (edit mode, or unlock when locked) / chord to edit ---------------- */
+  function holdTick() {
+    var t = Date.now() - cfg.start, left = Math.max(1, Math.ceil((CFG_HOLD_MS - t) / 1000));
+    holdtext.textContent = 'Hold for ' + left + ' second' + (left === 1 ? '' : 's') + ' to ' + (settings.locked ? 'unlock' : 'edit');
+    holdfill.style.width = Math.min(100, t / CFG_HOLD_MS * 100) + '%';
+    if (t >= 250) holdmsg.hidden = false; // a quick tap shouldn't flash the countdown
+  }
   function cfgDown() {
-    if (modal || cfg.held) return;
+    if (modal || cfg.held || editMode) return;
     cfg.held = true;
+    cfg.start = Date.now();
     var el = cellEl(CFG);
     if (el) { void el.offsetWidth; el.classList.add('holding'); }
+    holdTick();
+    cfg.tick = setInterval(holdTick, 50);
     cfg.timer = setTimeout(function () {
       cfgUp();
       if (settings.locked) { settings.locked = false; saveSettings(); render(); } // 5 s hold unlocks
-      else openMenu();
+      else setEdit(true);
     }, CFG_HOLD_MS);
   }
   function cfgUp() {
     cfg.held = false;
     clearTimeout(cfg.timer);
+    clearInterval(cfg.tick);
+    holdmsg.hidden = true;
     var el = cellEl(CFG);
     if (el) el.classList.remove('holding');
   }
@@ -178,14 +209,34 @@
     if (!el || modal) return;
     e.preventDefault();
     var i = +el.dataset.i;
-    if (i === CFG) { ptrs.set(e.pointerId, { i: i, el: el, cfg: true }); cfgDown(); return; }
+    if (i === CFG) {
+      if (editMode) { el.classList.add('pressed'); ptrs.set(e.pointerId, { i: i, el: el, exitTap: true }); }
+      else { ptrs.set(e.pointerId, { i: i, el: el, cfg: true }); cfgDown(); }
+      return;
+    }
 
     var p = { i: i, el: el, consumed: false, timer: null };
     ptrs.set(e.pointerId, p);
     if (cfg.held) { p.consumed = true; chord(i); return; }
 
-    var it = isReserved(i) ? null : cells()[i];
-    if (!it && !isReserved(i) && !swapFrom) return;
+    var reserved = isReserved(i), it = reserved ? null : cells()[i];
+
+    if (editMode && !swapFrom) { // tap = open / add, hold = edit, drag = move
+      if (drag) { p.consumed = true; return; }
+      p.edit = true; p.x0 = e.clientX; p.y0 = e.clientY;
+      el.classList.add('pressed');
+      if (!reserved) {
+        p.timer = setTimeout(function () {
+          if (p.dragging) return;
+          p.consumed = true;
+          openEditor(i);
+        }, Math.max(500, settings.holdMs));
+      }
+      return;
+    }
+
+    if (it && it.disabled && !swapFrom) { p.consumed = true; return; } // switched-off icons do nothing
+    if (!it && !reserved && !swapFrom) return;
     el.classList.add('pressed');
     if (it && it.children) {
       p.timer = setTimeout(function () {
@@ -202,13 +253,86 @@
     if (p.cfg) { cfgUp(); return; }
     clearTimeout(p.timer);
     p.el.classList.remove('pressed');
+    if (p.dragging) { endDrag(p, cancelled); return; }
     if (cancelled || p.consumed || modal) return;
     var at = document.elementFromPoint(e.clientX, e.clientY);
     if (!at || !at.closest || at.closest('.cell') !== p.el) return; // slid off the icon
+    if (p.exitTap) { setEdit(false); return; }
+    if (p.edit) { editTap(p.i); return; }
     activate(p.i);
   }
   window.addEventListener('pointerup', function (e) { pointerEnd(e, false); });
   window.addEventListener('pointercancel', function (e) { pointerEnd(e, true); });
+
+  /* ---------------- edit mode: tap, and drag to move ---------------- */
+  function editTap(i) {
+    if (path.length && i === BACK) { goBack(); return; }
+    if (isReserved(i)) return;
+    var it = cells()[i];
+    if (!it) { openEditor(i); return; }
+    if (it.children) { openSub(it); return; }
+    speak(it.speak || it.label);
+  }
+  window.addEventListener('pointermove', function (e) {
+    var p = ptrs.get(e.pointerId);
+    if (!p || !p.edit || p.consumed) return;
+    if (!p.dragging) {
+      if (isReserved(p.i) || !cells()[p.i]) return;
+      if (Math.abs(e.clientX - p.x0) + Math.abs(e.clientY - p.y0) < 16) return;
+      startDrag(p);
+    }
+    moveDrag(p, e);
+  });
+  function startDrag(p) {
+    clearTimeout(p.timer);
+    p.dragging = true; p.target = -1; drag = p;
+    p.el.classList.remove('pressed');
+    var r = p.el.getBoundingClientRect();
+    var g = document.createElement('div'), c = p.el.cloneNode(true);
+    g.id = 'ghost';
+    g.style.width = r.width + 'px'; g.style.height = r.height + 'px';
+    c.style.width = p.el.offsetWidth + 'px'; c.style.height = p.el.offsetHeight + 'px';
+    if (turned()) c.classList.add('turned');
+    g.appendChild(c);
+    document.body.appendChild(g);
+    p.ghost = g; p.gw = r.width; p.gh = r.height;
+    p.el.classList.add('dragsrc');
+  }
+  function moveDrag(p, e) {
+    p.ghost.style.left = (e.clientX - p.gw / 2) + 'px';
+    p.ghost.style.top = (e.clientY - p.gh / 2) + 'px';
+    var at = document.elementFromPoint(e.clientX, e.clientY);
+    var c = at && at.closest ? at.closest('#grid .cell') : null, j = c ? +c.dataset.i : -1;
+    if (j === p.i || j === CFG || (path.length && j === PARENT)) j = -1;
+    if (j === p.target) return;
+    if (p.target >= 0) cellEl(p.target).classList.remove('droptarget');
+    if (j >= 0) cellEl(j).classList.add('droptarget');
+    p.target = j;
+  }
+  function endDrag(p, cancelled) {
+    var from = p.i, to = p.target;
+    if (!cancelled && to >= 0) dropIcon(from, to);
+    render(); // also removes the ghost
+  }
+  // Dropping on another cell swaps the two; dropping on Back moves the icon up to the grid above.
+  function dropIcon(from, to) {
+    var cs = cells(), moving = cs[from];
+    if (!moving) return;
+    if (path.length && to === BACK) {
+      var deep = path.length > 1, up = deep ? path[path.length - 2].children : board.root, slot = -1;
+      for (var j = 0; j < N; j++) {
+        if (j === CFG || (deep && (j === BACK || j === PARENT))) continue;
+        if (!up[j]) { slot = j; break; }
+      }
+      if (slot < 0) { alert('There is no empty space in the grid above.'); return; }
+      up[slot] = moving; cs[from] = null;
+    } else {
+      cs[from] = cs[to] || null; cs[to] = moving;
+    }
+    saveBoard();
+  }
+  $('#ebDone').addEventListener('click', function () { setEdit(false); });
+  $('#ebSettings').addEventListener('click', function () { if (!modal) openMenu(); });
 
   function openSub(it) { path.push(it); render(); }
   function goBack() { if (path.length) { path.pop(); render(); } }
@@ -218,7 +342,7 @@
     var isParent = path.length > 0 && i === PARENT;
     if (swapFrom) { if (!isParent) finishSwap(i); return; }
     var it = isParent ? path[path.length - 1] : cells()[i];
-    if (!it) return;
+    if (!it || it.disabled) return;
     speak(it.speak || it.label);
     if (settings.homeAfter && path.length && !isParent) {
       path = [];
@@ -238,7 +362,7 @@
   }
   function startSwap(cs, i) {
     swapFrom = { cells: cs, i: i };
-    banner.textContent = 'Tap the cell to move this icon to  ✕ cancel';
+    banner.textContent = 'Tap where this icon should go · hold an icon to open its sub-grid  ✕ cancel';
     banner.hidden = false;
     render();
   }
@@ -293,11 +417,11 @@
 
     showModal(
       '<h2>Setup</h2>' +
-      '<p class="note"><b>Editing icons:</b> hold the Setup icon with one finger and tap any other cell with another finger. ' +
-      'On a computer, hold the <b>C</b> key instead of the Setup icon.</p>' +
+      '<p class="note"><b>Editing icons:</b> hold the Setup icon for 5 seconds to enter edit mode. There, drag an icon to move it, ' +
+      'hold it to edit it, or tap an empty space to add one. Tap Done to finish.</p>' +
 
       '<h3>Lock</h3>' +
-      '<p>Locking switches off icon editing and this menu, and goes full screen where the device allows it.</p>' +
+      '<p>Locking switches off edit mode and this menu, and goes full screen where the device allows it.</p>' +
       '<p class="note"><b>To unlock:</b> hold the lock icon (top right) for 5 seconds.</p>' +
       '<div class="btns"><button id="mLock" class="primary">' + (settings.locked ? '🔓 Unlock the board' : '🔒 Lock the board') + '</button>' +
       (reqFs ? '<button id="mFs">Full screen</button>' : '') + '</div>' +
@@ -336,9 +460,9 @@
     on('mLock', 'click', function () {
       settings.locked = !settings.locked;
       saveSettings();
-      if (settings.locked) { goFullscreen(); path = []; if (swapFrom) { swapFrom = null; banner.hidden = true; } }
       closeModal();
-      render();
+      if (settings.locked) { goFullscreen(); path = []; setEdit(false); }
+      else render();
     });
     on('mFs', 'click', goFullscreen);
     on('mVoice', 'change', function (e) { settings.voice = e.target.value; saveSettings(); });
@@ -391,24 +515,83 @@
   }
 
   /* ---------------- icon editor ---------------- */
-  function readImage(file, cb) {
-    var r = new FileReader();
-    r.onload = function () {
-      var im = new Image();
-      im.onload = function () {
-        var max = 256, s = Math.min(1, max / Math.max(im.width, im.height));
-        var c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(im.width * s));
-        c.height = Math.max(1, Math.round(im.height * s));
+  // Shows the picture in a square frame so it can be moved and zoomed, then hands back a 256 px JPEG.
+  function openCropper(file, done) {
+    var url = URL.createObjectURL(file), im = new Image();
+    im.onerror = function () { URL.revokeObjectURL(url); alert('That picture could not be read.'); };
+    im.onload = function () {
+      // Work on a reduced copy: camera photos are far bigger than an icon needs.
+      var k = Math.min(1, 1280 / Math.max(im.naturalWidth, im.naturalHeight));
+      var src = document.createElement('canvas');
+      var w = src.width = Math.max(1, Math.round(im.naturalWidth * k));
+      var h = src.height = Math.max(1, Math.round(im.naturalHeight * k));
+      src.getContext('2d').drawImage(im, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+
+      var box = document.createElement('div');
+      box.id = 'cropper';
+      box.innerHTML = '<h2>Frame the picture</h2><p>Drag the picture to move it. Pinch, or use the slider, to zoom.</p>' +
+        '<div id="cropFrame"></div>' +
+        '<input id="cropZoom" type="range" min="1" max="5" step="0.01" value="1" aria-label="Zoom">' +
+        '<div class="btns end"><button id="cropCancel">Cancel</button><button id="cropOk" class="primary">Use this picture</button></div>';
+      panel.style.display = 'none';
+      overlay.appendChild(box);
+      var frame = box.querySelector('#cropFrame'), slider = box.querySelector('#cropZoom');
+      frame.style.height = frame.offsetWidth + 'px'; // square
+      frame.appendChild(src);
+
+      var F = frame.clientWidth, s0 = F / Math.min(w, h), z = 1, ox = 0, oy = 0; // offsets are in frame pixels
+      function draw() {
+        var s = s0 * z, mx = Math.max(0, (w * s - F) / 2), my = Math.max(0, (h * s - F) / 2);
+        ox = Math.max(-mx, Math.min(mx, ox)); oy = Math.max(-my, Math.min(my, oy));
+        src.style.transform = 'translate(-50%, -50%) translate(' + ox + 'px, ' + oy + 'px) scale(' + s + ')';
+      }
+      function zoomTo(nz) {
+        nz = Math.max(1, Math.min(5, nz));
+        ox *= nz / z; oy *= nz / z; z = nz;
+        slider.value = z;
+        draw();
+      }
+      draw();
+
+      var pts = {};
+      function count() { return Object.keys(pts).length; }
+      function spread() { var k = Object.keys(pts), a = pts[k[0]], b = pts[k[1]]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; }
+      frame.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+        try { frame.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      });
+      frame.addEventListener('pointermove', function (e) {
+        var p = pts[e.pointerId];
+        if (!p) return;
+        var dx = e.clientX - p.x, dy = e.clientY - p.y, before = count() === 2 ? spread() : 0;
+        p.x = e.clientX; p.y = e.clientY;
+        if (count() === 1) {
+          if (turned()) { ox += dy; oy -= dx; } else { ox += dx; oy += dy; }
+          draw();
+        } else if (count() === 2) {
+          zoomTo(z * spread() / before);
+        }
+      });
+      function lift(e) { delete pts[e.pointerId]; }
+      frame.addEventListener('pointerup', lift);
+      frame.addEventListener('pointercancel', lift);
+      slider.addEventListener('input', function () { zoomTo(+slider.value); });
+
+      function close() { box.remove(); panel.style.display = ''; }
+      box.querySelector('#cropCancel').addEventListener('click', close);
+      box.querySelector('#cropOk').addEventListener('click', function () {
+        var S = 256, c = document.createElement('canvas'), q = S / F, s = s0 * z;
+        c.width = c.height = S;
         var x = c.getContext('2d');
-        x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
-        x.drawImage(im, 0, 0, c.width, c.height);
-        cb(c.toDataURL('image/jpeg', 0.82));
-      };
-      im.onerror = function () { alert('That picture could not be read.'); };
-      im.src = r.result;
+        x.fillStyle = '#fff'; x.fillRect(0, 0, S, S);
+        x.drawImage(src, S / 2 + (ox - w * s / 2) * q, S / 2 + (oy - h * s / 2) * q, w * s * q, h * s * q);
+        close();
+        done(c.toDataURL('image/jpeg', 0.85));
+      });
     };
-    r.readAsDataURL(file);
+    im.src = url;
   }
 
   function openEditor(i) {
@@ -424,14 +607,16 @@
       '<label>Picture <small>— type an emoji, pick one below, or use a photo</small>' +
       '<input id="eEmoji" type="text" autocomplete="off" value="' + esc(it.emoji || '') + '"></label>' +
       '<div class="palette" id="ePal">' + PALETTE.map(function (e) { return '<span>' + e + '</span>'; }).join('') + '</div>' +
-      '<div class="btns"><button id="ePhoto">📷 Use a photo…</button><button id="eNoPhoto">Remove photo</button></div>' +
+      '<div class="btns"><button id="eCamera">📷 Take a picture</button><button id="ePhoto">🖼️ Choose a photo</button><button id="eNoPhoto">Remove photo</button></div>' +
+      '<input id="eCam" type="file" accept="image/*" capture="environment" hidden>' +
       '<input id="eFile" type="file" accept="image/*" hidden>' +
       '<label>Colour</label><div class="swatches" id="eSw">' +
       Object.keys(COLORS).map(function (k) { return '<span data-c="' + COLORS[k] + '" title="' + k + '" style="background:' + COLORS[k] + '"></span>'; }).join('') +
       '</div>' +
       '<label class="chk"><input id="eSub" type="checkbox"' + (it.children ? ' checked' : '') + '> Has a sub-grid (hold the icon to open it)</label>' +
+      '<label class="chk"><input id="eOff" type="checkbox"' + (it.disabled ? ' checked' : '') + '> Disabled — greyed out and cannot be pressed</label>' +
       '<div class="btns"><button id="eOpenSub">Open its sub-grid</button><button id="eTest">🔊 Test</button>' +
-      '<button id="eMove">↔ Move</button><button id="eClear" class="danger">Clear this cell</button></div>' +
+      '<button id="eMove">↔ Move to another grid</button><button id="eClear" class="danger">Clear this cell</button></div>' +
       '<div class="btns end"><button id="eCancel">Cancel</button><button id="eSave" class="primary">Save</button></div>');
 
     var q = function (id) { return panel.querySelector('#' + id); };
@@ -459,6 +644,7 @@
         if (it.children.some(Boolean) && !confirm('Remove this icon\'s sub-grid and everything in it?')) return false;
         delete it.children;
       }
+      if (q('eOff').checked) it.disabled = true; else delete it.disabled;
       var blank = !it.label && !it.emoji && !it.image && !it.children;
       cs[i] = blank ? null : it;
       saveBoard();
@@ -478,10 +664,14 @@
       it.color = e.target.dataset.c;
       preview();
     });
-    var file = on('eFile', 'change', function () {
-      if (file.files[0]) readImage(file.files[0], function (url) { it.image = url; preview(); });
-    });
+    function picked(e) {
+      var f = e.target.files[0];
+      e.target.value = ''; // so choosing the same picture again still works
+      if (f) openCropper(f, function (url) { it.image = url; preview(); });
+    }
+    var file = on('eFile', 'change', picked), cam = on('eCam', 'change', picked);
     on('ePhoto', 'click', function () { file.click(); });
+    on('eCamera', 'click', function () { cam.click(); });
     on('eNoPhoto', 'click', function () { delete it.image; preview(); });
     on('eTest', 'click', function () { read(); speak(it.speak || it.label); });
     on('eCancel', 'click', function () { closeModal(); render(); });
@@ -507,7 +697,7 @@
   /* ---------------- keyboard fallback for computers: hold C = hold Setup ---------------- */
   function typing(e) { return /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName); }
   window.addEventListener('keydown', function (e) {
-    if ((e.key === 'c' || e.key === 'C') && !e.repeat && !modal && !typing(e)) cfgDown();
+    if ((e.key === 'c' || e.key === 'C') && !e.repeat && !modal && !editMode && !typing(e)) cfgDown();
   });
   window.addEventListener('keyup', function (e) {
     if (e.key === 'c' || e.key === 'C') cfgUp();
@@ -518,7 +708,7 @@
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
   document.addEventListener('dblclick', function (e) { e.preventDefault(); });
   document.addEventListener('touchmove', function (e) {
-    if (!(e.target.closest && e.target.closest('#panel'))) e.preventDefault();
+    if (!(e.target.closest && e.target.closest('#panel, #cropZoom'))) e.preventDefault();
   }, { passive: false });
 
   // Swallow the browser/Android Back button: it steps out of a sub-grid instead of leaving.
@@ -570,7 +760,7 @@
   // Automatic path: wait until nobody has touched the board for a while and nothing is being edited.
   function autoUpdate() {
     clearTimeout(autoTimer);
-    if (modal || swapFrom || Date.now() - lastTouch < 20000) { autoTimer = setTimeout(autoUpdate, 5000); return; }
+    if (modal || swapFrom || editMode || Date.now() - lastTouch < 20000) { autoTimer = setTimeout(autoUpdate, 5000); return; }
     applyUpdate(false);
   }
   function backgroundCheck() {
