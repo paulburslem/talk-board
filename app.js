@@ -12,7 +12,7 @@
   var CFG_HOLD_MS = 5000;
   // Version of this copy of the app. ALWAYS change this together with version.txt:
   // devices compare the two and reload themselves when they differ.
-  var BUILD = '10';
+  var BUILD = '11';
 
   var K_BOARD = 'aac.board.v1', K_SET = 'aac.settings.v1';
   var COLORS = window.AAC_COLORS;
@@ -103,7 +103,7 @@
   function cells() { return path.length ? path[path.length - 1].children : board.root; }
   function isReserved(i) { return path.length > 0 && (i === BACK || i === PARENT); }
   function count() { return settings.cols * settings.rows; }
-  var FIT_KEYS = ['left', 'top', 'gapX', 'gapY', 'right', 'bottom'];
+  var FIT_KEYS = ['bar', 'left', 'top', 'gapX', 'gapY', 'right', 'bottom'];
   function applyGrid() {
     settings.cols = Math.max(3, Math.min(12, Math.round(+settings.cols) || 9));
     settings.rows = Math.max(2, Math.min(8, Math.round(+settings.rows) || 6));
@@ -449,13 +449,13 @@
   /* ---------------- fit to a screen overlay (keyguard) ---------------- */
   var fitEl = $('#fit'), fitTimer = null;
   var FIT_CSS = { left: 'paddingLeft', top: 'paddingTop', gapX: 'columnGap', gapY: 'rowGap', right: 'paddingRight', bottom: 'paddingBottom' };
-  function fitNow(k) { return parseFloat(getComputedStyle(grid)[FIT_CSS[k]]) || 0; }
+  function fitNow(k) { return k === 'bar' ? $('#topbar').offsetHeight : parseFloat(getComputedStyle(grid)[FIT_CSS[k]]) || 0; }
   function openFit() {
     closeModal();
     setEdit(false);  // the edit bar would push the grid down and spoil the alignment
     modal = true;    // the board is only a preview while this is open
     var before = JSON.stringify(settings.fit);
-    var names = { left: 'Start X (left edge)', top: 'Start Y (top edge)', gapX: 'Space between columns', gapY: 'Space between rows',
+    var names = { bar: 'Top bar height', left: 'Start X (left edge)', top: 'Start Y (top edge)', gapX: 'Space between columns', gapY: 'Space between rows',
       right: 'Right margin', bottom: 'Bottom margin' };
     fitEl.innerHTML = '<h2>Fit to a screen overlay</h2>' +
       '<p>Tap − or + to move by 1 pixel, or hold to move faster.</p>' +
@@ -476,7 +476,7 @@
       $('#fitSize').textContent = 'Each button is ' + c.offsetWidth + ' × ' + c.offsetHeight + ' px.';
     }
     function step(k, d) {
-      var old = settings.fit[k], v = Math.max(0, Math.round(fitNow(k)) + d);
+      var old = settings.fit[k], v = Math.max(k === 'bar' ? 40 : 0, Math.round(fitNow(k)) + d);
       settings.fit[k] = v;
       applyGrid();
       var c = cellEl(0);
@@ -559,7 +559,7 @@
       '<label>Space above the top bar <small id="mTopV"></small><input id="mTop" type="range" min="0" max="200" step="2" value="' + settings.topOffset + '"></label>' +
       '<p><small>Icons keep their order, so changing the number of columns re-flows the rows. Icons that no longer fit are kept and come back when the grid is made bigger.</small></p>' +
       '<div class="btns"><button id="mFit">📐 Fit to a screen overlay…</button></div>' +
-      '<p><small>Sets where the grid starts and the space between buttons, with the board visible while you adjust. Choose the columns and rows first.</small></p>' +
+      '<p><small>Sets the top bar height, where the grid starts and the space between buttons, with the board visible while you adjust. Choose the columns and rows first.</small></p>' +
 
       '<h3>Screen</h3>' +
       '<label class="chk"><input id="mLand" type="checkbox"' + (settings.landscape ? ' checked' : '') + '> Always show the board in landscape, even when the tablet is held upright</label>' +
