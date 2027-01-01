@@ -12,7 +12,7 @@
   var CFG_HOLD_MS = 5000;
   // Version of this copy of the app. ALWAYS change this together with version.txt:
   // devices compare the two and reload themselves when they differ.
-  var BUILD = '16';
+  var BUILD = '17';
 
   var K_BOARD = 'aac.board.v1', K_SET = 'aac.settings.v1';
   var COLORS = window.AAC_COLORS;
@@ -36,9 +36,12 @@
   function validBoard(b) { return !!b && Array.isArray(b.root); }
 
   var settings = Object.assign(
-    { locked: false, voice: '', rate: 0.9, pitch: 1, holdMs: 600, homeAfter: false, landscape: true,
+    { voice: '', rate: 0.9, pitch: 1, holdMs: 600, homeAfter: false, landscape: true,
       cols: 9, rows: 6, topOffset: 0, fit: {}, fullscreen: false },
     load(K_SET) || {});
+  // Older versions had a lock, which also kept the board full screen: keep only that part.
+  if (settings.locked) settings.fullscreen = true;
+  delete settings.locked;
   var board = load(K_BOARD);
   if (!validBoard(board)) board = window.AAC_buildDefault();
   // Brings a board saved by an older version of the app up to date.
@@ -165,7 +168,7 @@
     cfgUp();
     setupBtn.innerHTML = editMode
       ? '<span class="pic">✅</span><span class="lbl">Done</span>'
-      : '<span class="pic">' + (settings.locked ? '🔒' : '⚙️') + '</span><span class="lbl">Setup</span><span class="bar"></span>';
+      : '<span class="pic">' + '⚙️' + '</span><span class="lbl">Setup</span><span class="bar"></span>';
     var cs = cells(), frag = document.createDocumentFragment();
     for (var i = 0, n = count(); i < n; i++) {
       var d = document.createElement('div');
@@ -195,10 +198,10 @@
   }
   function cellEl(i) { return grid.children[i]; }
 
-  /* ---------------- Setup icon: hold 5 s (edit mode, or unlock when locked) / chord to edit ---------------- */
+  /* ---------------- Setup icon: hold 5 s for edit mode / chord to edit ---------------- */
   function holdTick() {
     var t = Date.now() - cfg.start, left = Math.max(1, Math.ceil((CFG_HOLD_MS - t) / 1000));
-    holdtext.textContent = 'Hold for ' + left + ' second' + (left === 1 ? '' : 's') + ' to ' + (settings.locked ? 'unlock' : 'edit');
+    holdtext.textContent = 'Hold for ' + left + ' second' + (left === 1 ? '' : 's') + ' to edit';
     holdfill.style.width = Math.min(100, t / CFG_HOLD_MS * 100) + '%';
     if (t >= 250) holdmsg.hidden = false; // a quick tap shouldn't flash the countdown
   }
@@ -212,8 +215,7 @@
     cfg.tick = setInterval(holdTick, 50);
     cfg.timer = setTimeout(function () {
       cfgUp();
-      if (settings.locked) { settings.locked = false; saveSettings(); render(); } // 5 s hold unlocks
-      else setEdit(true);
+      setEdit(true);
     }, CFG_HOLD_MS);
   }
   function cfgUp() {
@@ -225,7 +227,7 @@
   }
   // Another cell was pressed while Setup is held down.
   function chord(i) {
-    if (settings.locked || isReserved(i)) return; // no editing while locked
+    if (isReserved(i)) return;
     cfgUp();
     openEditor(i);
   }
@@ -550,7 +552,7 @@
   // A reload (or a swipe) drops full screen, and browsers only allow going back in on a tap:
   // so the next tap on the board restores it. Not while typing, which browsers dislike in full screen.
   function restoreFullscreen(e) {
-    if (!reqFs || installed || modal || isFullscreen() || !(settings.fullscreen || settings.locked)) return;
+    if (!reqFs || installed || modal || isFullscreen() || !settings.fullscreen) return;
     if (!e.target.closest || !e.target.closest('#grid, #topbar')) return;
     goFullscreen();
   }
@@ -573,11 +575,6 @@
       '<h2>Setup</h2>' +
       '<p class="note"><b>Editing icons:</b> hold the Setup icon for 5 seconds to enter edit mode. There, drag an icon to move it, ' +
       'hold it to edit it, or tap an empty space to add one. Tap Done to finish.</p>' +
-
-      '<h3>Lock</h3>' +
-      '<p>Locking switches off edit mode and this menu, and goes full screen where the device allows it.</p>' +
-      '<p class="note"><b>To unlock:</b> hold the lock icon (top right) for 5 seconds.</p>' +
-      '<div class="btns"><button id="mLock" class="primary">' + (settings.locked ? '🔓 Unlock the board' : '🔒 Lock the board') + '</button></div>' +
 
       '<h3>Voice</h3>' +
       '<label>Voice<select id="mVoice">' + opts + '</select></label>' +
@@ -624,13 +621,6 @@
     }
     labels();
 
-    on('mLock', 'click', function () {
-      settings.locked = !settings.locked;
-      saveSettings();
-      closeModal();
-      if (settings.locked) { goFullscreen(); path = []; setEdit(false); }
-      else render();
-    });
     on('mFs', 'change', function (e) {
       settings.fullscreen = e.target.checked; saveSettings();
       if (settings.fullscreen) goFullscreen(); else leaveFullscreen();
@@ -923,10 +913,6 @@
       if (!modal) goBack();
     });
   } catch (e) { /* ignore */ }
-
-  window.addEventListener('beforeunload', function (e) {
-    if (settings.locked && !reloading) { e.preventDefault(); e.returnValue = ''; }
-  });
 
   /* ---------------- updates ---------------- */
   var remoteBuild = null, reloading = false, lastTouch = Date.now(), autoTimer = null;
