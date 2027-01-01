@@ -12,7 +12,7 @@
   var CFG_HOLD_MS = 5000;
   // Version of this copy of the app. ALWAYS change this together with version.txt:
   // devices compare the two and reload themselves when they differ.
-  var BUILD = '11';
+  var BUILD = '12';
 
   var K_BOARD = 'aac.board.v1', K_SET = 'aac.settings.v1';
   var COLORS = window.AAC_COLORS;
@@ -103,7 +103,7 @@
   function cells() { return path.length ? path[path.length - 1].children : board.root; }
   function isReserved(i) { return path.length > 0 && (i === BACK || i === PARENT); }
   function count() { return settings.cols * settings.rows; }
-  var FIT_KEYS = ['bar', 'left', 'top', 'gapX', 'gapY', 'right', 'bottom'];
+  var FIT_KEYS = ['bar', 'left', 'top', 'width', 'height', 'gapX', 'gapY', 'right', 'bottom'];
   function applyGrid() {
     settings.cols = Math.max(3, Math.min(12, Math.round(+settings.cols) || 9));
     settings.rows = Math.max(2, Math.min(8, Math.round(+settings.rows) || 6));
@@ -119,6 +119,8 @@
       else st.removeProperty('--fit-' + k);
     });
     function extra(k) { return typeof f[k] === 'number' ? f[k] - 5 : 0; } // 5 = --gap
+    st.setProperty('--capw', typeof f.width === 'number' ? f.width + 5 + 'px' : '9999px');
+    st.setProperty('--caph', typeof f.height === 'number' ? f.height + 5 + 'px' : '9999px');
     st.setProperty('--exw', extra('left') + extra('right') + extra('gapX') * (settings.cols - 1) + 'px');
     st.setProperty('--exh', extra('top') + extra('bottom') + extra('gapY') * (settings.rows - 1) + 'px');
   }
@@ -448,40 +450,49 @@
 
   /* ---------------- fit to a screen overlay (keyguard) ---------------- */
   var fitEl = $('#fit'), fitTimer = null;
-  var FIT_CSS = { left: 'paddingLeft', top: 'paddingTop', gapX: 'columnGap', gapY: 'rowGap', right: 'paddingRight', bottom: 'paddingBottom' };
-  function fitNow(k) { return k === 'bar' ? $('#topbar').offsetHeight : parseFloat(getComputedStyle(grid)[FIT_CSS[k]]) || 0; }
+  var FIT_CSS = { left: 'paddingLeft', top: 'paddingTop', gapX: 'columnGap', gapY: 'rowGap' };
+  function fitNow(k) {
+    if (k === 'width') return cellEl(0).offsetWidth;
+    if (k === 'height') return cellEl(0).offsetHeight;
+    return k === 'bar' ? $('#topbar').offsetHeight : parseFloat(getComputedStyle(grid)[FIT_CSS[k]]) || 0;
+  }
   function openFit() {
     closeModal();
     setEdit(false);  // the edit bar would push the grid down and spoil the alignment
     modal = true;    // the board is only a preview while this is open
     var before = JSON.stringify(settings.fit);
-    var names = { bar: 'Top bar height', left: 'Start X (left edge)', top: 'Start Y (top edge)', gapX: 'Space between columns', gapY: 'Space between rows',
-      right: 'Right margin', bottom: 'Bottom margin' };
+    var names = { bar: 'Top bar height', left: 'Start X (left edge)', top: 'Start Y (top edge)', width: 'Button width', height: 'Button height',
+      gapX: 'Space between columns', gapY: 'Space between rows' };
+    var shown = Object.keys(names);
     fitEl.innerHTML = '<h2>Fit to a screen overlay</h2>' +
       '<p>Tap − or + to move by 1 pixel, or hold to move faster.</p>' +
-      FIT_KEYS.map(function (k) {
+      shown.map(function (k) {
         return '<div class="row"><span>' + names[k] + '</span><button data-k="' + k + '" data-d="-1" aria-label="Less">−</button>' +
           '<b id="fit-' + k + '"></b><button data-k="' + k + '" data-d="1" aria-label="More">+</button></div>';
       }).join('') +
-      '<p id="fitSize"></p>' +
+      '<p id="fitNote"></p>' +
       '<div class="btns"><button id="fitReset">Reset</button><button id="fitCancel">Cancel</button><button id="fitDone" class="primary">Save</button></div>';
     fitEl.hidden = false;
     function show() {
-      FIT_KEYS.forEach(function (k) {
+      shown.forEach(function (k) {
         // X and Y are shown as measured from the corner of the screen
         var v = fitNow(k) + (k === 'top' ? grid.offsetTop : 0);
         $('#fit-' + k).textContent = Math.round(v) + ' px';
       });
-      var c = cellEl(0);
-      $('#fitSize').textContent = 'Each button is ' + c.offsetWidth + ' × ' + c.offsetHeight + ' px.';
+      var f = settings.fit;
+      $('#fitNote').textContent = typeof f.width === 'number' && fitNow('width') < f.width || typeof f.height === 'number' && fitNow('height') < f.height
+        ? 'The buttons have filled the screen, so they cannot be any bigger.' : '';
     }
     function step(k, d) {
-      var old = settings.fit[k], v = Math.max(k === 'bar' ? 40 : 0, Math.round(fitNow(k)) + d);
-      settings.fit[k] = v;
+      var old = JSON.stringify(settings.fit), low = { bar: 40, width: 30, height: 30 }[k] || 0;
+      settings.fit[k] = Math.max(low, Math.round(fitNow(k)) + d);
+      // A fixed size replaces the margin on the far side.
+      if (k === 'width') settings.fit.right = 0;
+      if (k === 'height') settings.fit.bottom = 0;
       applyGrid();
       var c = cellEl(0);
       if (d > 0 && (c.offsetWidth < 30 || c.offsetHeight < 30)) { // never squeeze the buttons away
-        if (old === undefined) delete settings.fit[k]; else settings.fit[k] = old;
+        settings.fit = JSON.parse(old);
         applyGrid();
       }
       show();
@@ -559,7 +570,7 @@
       '<label>Space above the top bar <small id="mTopV"></small><input id="mTop" type="range" min="0" max="200" step="2" value="' + settings.topOffset + '"></label>' +
       '<p><small>Icons keep their order, so changing the number of columns re-flows the rows. Icons that no longer fit are kept and come back when the grid is made bigger.</small></p>' +
       '<div class="btns"><button id="mFit">📐 Fit to a screen overlay…</button></div>' +
-      '<p><small>Sets the top bar height, where the grid starts and the space between buttons, with the board visible while you adjust. Choose the columns and rows first.</small></p>' +
+      '<p><small>Sets the top bar height, where the grid starts, and the size and spacing of the buttons, with the board visible while you adjust. Choose the columns and rows first.</small></p>' +
 
       '<h3>Screen</h3>' +
       '<label class="chk"><input id="mLand" type="checkbox"' + (settings.landscape ? ' checked' : '') + '> Always show the board in landscape, even when the tablet is held upright</label>' +
@@ -568,6 +579,7 @@
       '<div class="btns"><button id="mExport">Save a backup file</button><button id="mImport">Load a backup file</button>' +
       '<button id="mReset" class="danger">Reset to the starter board</button></div>' +
       '<input id="mFile" type="file" accept="application/json,.json" hidden>' +
+      '<p><small>The backup holds the icons, the grid size and the screen fit.</small></p>' +
 
       '<h3>Updates</h3>' +
       '<p>Version ' + esc(BUILD) + '. The board checks for a newer version by itself and reloads when nobody is using it. <span id="mUpdV"></span></p>' +
@@ -619,7 +631,8 @@
     on('mReload', 'click', function () { updMsg('Reloading…'); applyUpdate(true); });
 
     on('mExport', 'click', function () {
-      var blob = new Blob([JSON.stringify(board)], { type: 'application/json' });
+      var layout = { cols: settings.cols, rows: settings.rows, topOffset: settings.topOffset, fit: settings.fit };
+      var blob = new Blob([JSON.stringify(Object.assign({}, board, { layout: layout }))], { type: 'application/json' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'talk-board-backup.json';
@@ -635,8 +648,21 @@
         try { b = JSON.parse(r.result); } catch (e) { /* handled below */ }
         if (!validBoard(b)) { alert('That file is not a Talk Board backup.'); return; }
         if (!confirm('Replace the current board with this backup?')) return;
+        var lay = b.layout;
+        delete b.layout; // belongs in the settings, not the board
         board = b; path = [];
         migrate(board);
+        if (lay && typeof lay === 'object' &&
+            confirm('Also use the grid size and screen fit from this backup?\n\nChoose Cancel if this tablet or its overlay is a different size.')) {
+          settings.cols = lay.cols; settings.rows = lay.rows; settings.topOffset = lay.topOffset;
+          settings.fit = {};
+          FIT_KEYS.forEach(function (k) {
+            var v = lay.fit && lay.fit[k];
+            if (typeof v === 'number' && v >= 0 && v <= 2000) settings.fit[k] = v;
+          });
+          applyGrid();
+          saveSettings();
+        }
         saveBoard(); closeModal(); render();
       };
       r.readAsText(f);

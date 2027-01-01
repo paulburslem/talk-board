@@ -1,6 +1,7 @@
 :root {
   --gap: 5px;
   --cols: 9; --rows: 6;
+  --capw: 9999px; --caph: 9999px;      /* set when the button size is fixed */
   --exw: 0px; --exh: 0px;              /* extra width/height taken by custom grid margins and gaps */
   --topoff: 0px;                       /* empty space above the top bar (Setup) */
   --toph: var(--fit-bar, clamp(52px, 10vmin, 88px)); /* height of the top bar */
@@ -8,10 +9,10 @@
   --barh: 0px;                         /* height of the edit-mode bar */
   --used: calc(var(--topoff) + var(--toph) + var(--barh));
   /* one "unit" = the smaller of a cell's width and height */
-  --u: min(calc((100vw - var(--exw)) / var(--cols)), calc((100vh - var(--used) - var(--exh)) / var(--rows)));
+  --u: min(var(--capw), var(--caph), calc((100vw - var(--exw)) / var(--cols)), calc((100vh - var(--used) - var(--exh)) / var(--rows)));
 }
 @supports (height: 100dvh) {
-  :root { --u: min(calc((100vw - var(--exw)) / var(--cols)), calc((100dvh - var(--used) - var(--exh)) / var(--rows))); }
+  :root { --u: min(var(--capw), var(--caph), calc((100vw - var(--exw)) / var(--cols)), calc((100dvh - var(--used) - var(--exh)) / var(--rows))); }
 }
 html.editing { --barh: 54px; }
 
@@ -70,14 +71,14 @@ html.editing #setupBtn { background: #2e7d32; }
 
 /* Keep landscape: when the device is held upright, draw the board rotated a quarter turn. */
 @media (orientation: portrait) {
-  html.keep-landscape { --u: min(calc((100vh - var(--exw)) / var(--cols)), calc((100vw - var(--used) - var(--exh)) / var(--rows))); }
+  html.keep-landscape { --u: min(var(--capw), var(--caph), calc((100vh - var(--exw)) / var(--cols)), calc((100vw - var(--used) - var(--exh)) / var(--rows))); }
   html.keep-landscape #stage {
     inset: auto; top: 0; left: 100vw;
     width: 100vh; height: 100vw;
     transform-origin: top left; transform: rotate(90deg);
   }
   @supports (height: 100dvh) {
-    html.keep-landscape { --u: min(calc((100dvh - var(--exw)) / var(--cols)), calc((100vw - var(--used) - var(--exh)) / var(--rows))); }
+    html.keep-landscape { --u: min(var(--capw), var(--caph), calc((100dvh - var(--exw)) / var(--cols)), calc((100vw - var(--used) - var(--exh)) / var(--rows))); }
     html.keep-landscape #stage { width: 100dvh; }
   }
 }
@@ -86,8 +87,9 @@ html.editing #setupBtn { background: #2e7d32; }
 #grid {
   flex: 1; min-height: 0; position: relative;
   display: grid;
-  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
-  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  /* a fixed size is a maximum: buttons shrink rather than run off the screen */
+  grid-template-columns: repeat(var(--cols), minmax(0, var(--fit-width, 1fr)));
+  grid-template-rows: repeat(var(--rows), minmax(0, var(--fit-height, 1fr)));
   /* --fit-* are set from Setup > "Fit to a screen overlay"; otherwise the normal spacing applies */
   gap: var(--fit-gapY, var(--gap)) var(--fit-gapX, var(--gap));
   padding:
