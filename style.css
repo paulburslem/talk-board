@@ -1,15 +1,16 @@
 :root {
   --gap: 5px;
   --cols: 9; --rows: 6;
+  --exw: 0px; --exh: 0px;              /* extra width/height taken by custom grid margins and gaps */
   --topoff: 0px;                       /* empty space above the top bar (Setup) */
   --toph: clamp(52px, 10vmin, 88px);   /* height of the top bar */
   --barh: 0px;                         /* height of the edit-mode bar */
   --used: calc(var(--topoff) + var(--toph) + var(--barh));
   /* one "unit" = the smaller of a cell's width and height */
-  --u: min(calc(100vw / var(--cols)), calc((100vh - var(--used)) / var(--rows)));
+  --u: min(calc((100vw - var(--exw)) / var(--cols)), calc((100vh - var(--used) - var(--exh)) / var(--rows)));
 }
 @supports (height: 100dvh) {
-  :root { --u: min(calc(100vw / var(--cols)), calc((100dvh - var(--used)) / var(--rows))); }
+  :root { --u: min(calc((100vw - var(--exw)) / var(--cols)), calc((100dvh - var(--used) - var(--exh)) / var(--rows))); }
 }
 html.editing { --barh: 54px; }
 
@@ -68,14 +69,14 @@ html.editing #setupBtn { background: #2e7d32; }
 
 /* Keep landscape: when the device is held upright, draw the board rotated a quarter turn. */
 @media (orientation: portrait) {
-  html.keep-landscape { --u: min(calc(100vh / var(--cols)), calc((100vw - var(--used)) / var(--rows))); }
+  html.keep-landscape { --u: min(calc((100vh - var(--exw)) / var(--cols)), calc((100vw - var(--used) - var(--exh)) / var(--rows))); }
   html.keep-landscape #stage {
     inset: auto; top: 0; left: 100vw;
     width: 100vh; height: 100vw;
     transform-origin: top left; transform: rotate(90deg);
   }
   @supports (height: 100dvh) {
-    html.keep-landscape { --u: min(calc(100dvh / var(--cols)), calc((100vw - var(--used)) / var(--rows))); }
+    html.keep-landscape { --u: min(calc((100dvh - var(--exw)) / var(--cols)), calc((100vw - var(--used) - var(--exh)) / var(--rows))); }
     html.keep-landscape #stage { width: 100dvh; }
   }
 }
@@ -86,14 +87,36 @@ html.editing #setupBtn { background: #2e7d32; }
   display: grid;
   grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
   grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
-  gap: var(--gap);
+  /* --fit-* are set from Setup > "Fit to a screen overlay"; otherwise the normal spacing applies */
+  gap: var(--fit-gapY, var(--gap)) var(--fit-gapX, var(--gap));
   padding:
-    var(--gap)
-    max(var(--gap), env(safe-area-inset-right))
-    max(var(--gap), env(safe-area-inset-bottom))
-    max(var(--gap), env(safe-area-inset-left));
+    var(--fit-top, var(--gap))
+    var(--fit-right, max(var(--gap), env(safe-area-inset-right)))
+    var(--fit-bottom, max(var(--gap), env(safe-area-inset-bottom)))
+    var(--fit-left, max(var(--gap), env(safe-area-inset-left)));
   touch-action: none;
 }
+
+/* ---------- "fit to a screen overlay" panel ---------- */
+#fit {
+  position: absolute; left: 50%; top: 55%; transform: translate(-50%, -50%); z-index: 9;
+  width: min(430px, 92%); max-height: 80%; overflow-y: auto;
+  background: #fff; color: #111; border-radius: 16px; padding: 12px 16px;
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.7); font-size: 16px; touch-action: manipulation;
+}
+#fit[hidden] { display: none; }
+#fit h2 { margin: 0 0 4px; font-size: 20px; }
+#fit p { margin: 4px 0; font-size: 14px; color: #444; }
+#fit .row { display: flex; align-items: center; gap: 8px; margin: 5px 0; }
+#fit .row span { flex: 1; font-weight: 600; }
+#fit .row b { width: 64px; text-align: center; }
+#fit button {
+  font-size: 17px; font-weight: 700; padding: 8px 14px; cursor: pointer;
+  border: 2px solid #777; border-radius: 10px; background: #f1f2f4; color: #111;
+}
+#fit .row button { width: 52px; font-size: 22px; line-height: 1; touch-action: none; }
+#fit .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+#fit button.primary { background: #2f7bff; border-color: #2f7bff; color: #fff; }
 
 .cell {
   --c: #fff;

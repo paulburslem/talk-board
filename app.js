@@ -12,7 +12,7 @@
   var CFG_HOLD_MS = 5000;
   // Version of this copy of the app. ALWAYS change this together with version.txt:
   // devices compare the two and reload themselves when they differ.
-  var BUILD = '9';
+  var BUILD = '10';
 
   var K_BOARD = 'aac.board.v1', K_SET = 'aac.settings.v1';
   var COLORS = window.AAC_COLORS;
@@ -37,7 +37,7 @@
 
   var settings = Object.assign(
     { locked: false, voice: '', rate: 0.9, pitch: 1, holdMs: 600, homeAfter: false, landscape: true,
-      cols: 9, rows: 6, topOffset: 0 },
+      cols: 9, rows: 6, topOffset: 0, fit: {} },
     load(K_SET) || {});
   var board = load(K_BOARD);
   if (!validBoard(board)) board = window.AAC_buildDefault();
@@ -103,6 +103,7 @@
   function cells() { return path.length ? path[path.length - 1].children : board.root; }
   function isReserved(i) { return path.length > 0 && (i === BACK || i === PARENT); }
   function count() { return settings.cols * settings.rows; }
+  var FIT_KEYS = ['left', 'top', 'gapX', 'gapY', 'right', 'bottom'];
   function applyGrid() {
     settings.cols = Math.max(3, Math.min(12, Math.round(+settings.cols) || 9));
     settings.rows = Math.max(2, Math.min(8, Math.round(+settings.rows) || 6));
@@ -111,6 +112,15 @@
     st.setProperty('--cols', settings.cols);
     st.setProperty('--rows', settings.rows);
     st.setProperty('--topoff', settings.topOffset + 'px');
+    // Custom margins and gaps, in px. A missing value means "use the normal spacing".
+    var f = settings.fit = settings.fit || {};
+    FIT_KEYS.forEach(function (k) {
+      if (typeof f[k] === 'number') st.setProperty('--fit-' + k, f[k] + 'px');
+      else st.removeProperty('--fit-' + k);
+    });
+    function extra(k) { return typeof f[k] === 'number' ? f[k] - 5 : 0; } // 5 = --gap
+    st.setProperty('--exw', extra('left') + extra('right') + extra('gapX') * (settings.cols - 1) + 'px');
+    st.setProperty('--exh', extra('top') + extra('bottom') + extra('gapY') * (settings.rows - 1) + 'px');
   }
   applyGrid();
   function saveBoard() { return save(K_BOARD, board); }
@@ -436,6 +446,70 @@
   function closeModal() { modal = false; overlay.hidden = true; panel.innerHTML = ''; }
   function on(id, ev, fn) { var el = panel.querySelector('#' + id); if (el) el.addEventListener(ev, fn); return el; }
 
+  /* ---------------- fit to a screen overlay (keyguard) ---------------- */
+  var fitEl = $('#fit'), fitTimer = null;
+  var FIT_CSS = { left: 'paddingLeft', top: 'paddingTop', gapX: 'columnGap', gapY: 'rowGap', right: 'paddingRight', bottom: 'paddingBottom' };
+  function fitNow(k) { return parseFloat(getComputedStyle(grid)[FIT_CSS[k]]) || 0; }
+  function openFit() {
+    closeModal();
+    setEdit(false);  // the edit bar would push the grid down and spoil the alignment
+    modal = true;    // the board is only a preview while this is open
+    var before = JSON.stringify(settings.fit);
+    var names = { left: 'Start X (left edge)', top: 'Start Y (top edge)', gapX: 'Space between columns', gapY: 'Space between rows',
+      right: 'Right margin', bottom: 'Bottom margin' };
+    fitEl.innerHTML = '<h2>Fit to a screen overlay</h2>' +
+      '<p>Tap − or + to move by 1 pixel, or hold to move faster.</p>' +
+      FIT_KEYS.map(function (k) {
+        return '<div class="row"><span>' + names[k] + '</span><button data-k="' + k + '" data-d="-1" aria-label="Less">−</button>' +
+          '<b id="fit-' + k + '"></b><button data-k="' + k + '" data-d="1" aria-label="More">+</button></div>';
+      }).join('') +
+      '<p id="fitSize"></p>' +
+      '<div class="btns"><button id="fitReset">Reset</button><button id="fitCancel">Cancel</button><button id="fitDone" class="primary">Save</button></div>';
+    fitEl.hidden = false;
+    function show() {
+      FIT_KEYS.forEach(function (k) {
+        // X and Y are shown as measured from the corner of the screen
+        var v = fitNow(k) + (k === 'top' ? grid.offsetTop : 0);
+        $('#fit-' + k).textContent = Math.round(v) + ' px';
+      });
+      var c = cellEl(0);
+      $('#fitSize').textContent = 'Each button is ' + c.offsetWidth + ' × ' + c.offsetHeight + ' px.';
+    }
+    function step(k, d) {
+      var old = settings.fit[k], v = Math.max(0, Math.round(fitNow(k)) + d);
+      settings.fit[k] = v;
+      applyGrid();
+      var c = cellEl(0);
+      if (d > 0 && (c.offsetWidth < 30 || c.offsetHeight < 30)) { // never squeeze the buttons away
+        if (old === undefined) delete settings.fit[k]; else settings.fit[k] = old;
+        applyGrid();
+      }
+      show();
+    }
+    function close() {
+      clearTimeout(fitTimer);
+      fitEl.hidden = true; fitEl.innerHTML = '';
+      modal = false;
+      render();
+    }
+    fitEl.onpointerdown = function (e) {
+      var b = e.target.closest && e.target.closest('button[data-k]');
+      if (!b) return;
+      e.preventDefault();
+      clearTimeout(fitTimer);
+      var k = b.dataset.k, d = +b.dataset.d;
+      step(k, d);
+      (function again(ms) { fitTimer = setTimeout(function () { step(k, d); again(40); }, ms); })(450);
+    };
+    $('#fitReset').onclick = function () { settings.fit = {}; applyGrid(); show(); };
+    $('#fitCancel').onclick = function () { settings.fit = JSON.parse(before); applyGrid(); close(); };
+    $('#fitDone').onclick = function () { saveSettings(); close(); };
+    show();
+  }
+  ['pointerup', 'pointercancel', 'blur'].forEach(function (t) {
+    window.addEventListener(t, function () { clearTimeout(fitTimer); });
+  });
+
   /* ---------------- Setup menu ---------------- */
   var fsEl = document.documentElement;
   var reqFs = fsEl.requestFullscreen || fsEl.webkitRequestFullscreen;
@@ -484,6 +558,8 @@
       '<label>Rows <small id="mRowsV"></small><input id="mRows" type="range" min="2" max="8" step="1" value="' + settings.rows + '"></label>' +
       '<label>Space above the top bar <small id="mTopV"></small><input id="mTop" type="range" min="0" max="200" step="2" value="' + settings.topOffset + '"></label>' +
       '<p><small>Icons keep their order, so changing the number of columns re-flows the rows. Icons that no longer fit are kept and come back when the grid is made bigger.</small></p>' +
+      '<div class="btns"><button id="mFit">📐 Fit to a screen overlay…</button></div>' +
+      '<p><small>Sets where the grid starts and the space between buttons, with the board visible while you adjust. Choose the columns and rows first.</small></p>' +
 
       '<h3>Screen</h3>' +
       '<label class="chk"><input id="mLand" type="checkbox"' + (settings.landscape ? ' checked' : '') + '> Always show the board in landscape, even when the tablet is held upright</label>' +
@@ -527,6 +603,7 @@
     on('mCols', 'input', gridSet('cols'));
     on('mRows', 'input', gridSet('rows'));
     on('mTop', 'input', gridSet('topOffset'));
+    on('mFit', 'click', openFit);
     on('mHome', 'change', function (e) { settings.homeAfter = e.target.checked; saveSettings(); });
     on('mLand', 'change', function (e) { settings.landscape = e.target.checked; saveSettings(); applyLandscape(); });
     on('mTest', 'click', function () { speak('Hello, this is my voice.'); });
@@ -766,7 +843,7 @@
   document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
   document.addEventListener('dblclick', function (e) { e.preventDefault(); });
   document.addEventListener('touchmove', function (e) {
-    if (!(e.target.closest && e.target.closest('#panel, #cropZoom'))) e.preventDefault();
+    if (!(e.target.closest && e.target.closest('#panel, #cropZoom, #fit'))) e.preventDefault();
   }, { passive: false });
 
   // Swallow the browser/Android Back button: it steps out of a sub-grid instead of leaving.
