@@ -12,7 +12,7 @@
   var CFG_HOLD_MS = 5000;
   // Version of this copy of the app. ALWAYS change this together with version.txt:
   // devices compare the two and reload themselves when they differ.
-  var BUILD = '13';
+  var BUILD = '14';
 
   var K_BOARD = 'aac.board.v1', K_SET = 'aac.settings.v1';
   var COLORS = window.AAC_COLORS;
@@ -605,7 +605,7 @@
       else render();
     });
     on('mFs', 'click', goFullscreen);
-    on('mVoice', 'change', function (e) { settings.voice = e.target.value; saveSettings(); });
+    on('mVoice', 'change', function (e) { settings.voice = e.target.value; saveSettings(); speak('Hello, this is my voice.'); });
     on('mRate', 'input', function (e) { settings.rate = +e.target.value; labels(); saveSettings(); });
     on('mPitch', 'input', function (e) { settings.pitch = +e.target.value; labels(); saveSettings(); });
     on('mHold', 'input', function (e) { settings.holdMs = +e.target.value; labels(); saveSettings(); });
