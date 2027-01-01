@@ -12,7 +12,7 @@
   var CFG_HOLD_MS = 5000;
   // Version of this copy of the app. ALWAYS change this together with version.txt:
   // devices compare the two and reload themselves when they differ.
-  var BUILD = '15';
+  var BUILD = '16';
 
   var K_BOARD = 'aac.board.v1', K_SET = 'aac.settings.v1';
   var COLORS = window.AAC_COLORS;
@@ -146,6 +146,10 @@
       lastUtterance = u; // keep a reference so it isn't garbage-collected mid-sentence
       speechSynthesis.speak(u);
     } catch (e) { /* ignore */ }
+  }
+
+  function stopSpeaking() {
+    try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { /* ignore */ }
   }
 
   /* ---------------- rendering ---------------- */
@@ -316,7 +320,9 @@
     speak(msg.map(function (m) { return m.say; }).join(' '));
   });
   $('#msgBack').addEventListener('click', function () { msg.pop(); renderMsg(); });
-  $('#msgClear').addEventListener('click', function () { msg = []; renderMsg(); });
+  // Clear also silences the board: speech stops the moment the button is touched.
+  $('#msgClear').addEventListener('pointerdown', stopSpeaking);
+  $('#msgClear').addEventListener('click', function () { stopSpeaking(); msg = []; renderMsg(); });
 
   /* ---------------- edit mode: tap, and drag to move ---------------- */
   function editTap(i) {
