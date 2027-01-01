@@ -12,7 +12,7 @@
   var CFG_HOLD_MS = 5000;
   // Version of this copy of the app. ALWAYS change this together with version.txt:
   // devices compare the two and reload themselves when they differ.
-  var BUILD = '12';
+  var BUILD = '13';
 
   var K_BOARD = 'aac.board.v1', K_SET = 'aac.settings.v1';
   var COLORS = window.AAC_COLORS;
@@ -303,12 +303,12 @@
   var msg = [];
   function renderMsg() {
     msgEl.innerHTML = msg.map(function (m) {
-      return '<span class="w">' + picHtml(m) + '<span>' + esc(m.label) + '</span></span>';
+      return '<span class="w">' + esc(m.label || m.say) + '</span>';
     }).join('');
     msgEl.scrollLeft = msgEl.scrollWidth; // keep the newest word in view
   }
   function addWord(it) {
-    msg.push({ label: it.label || '', say: it.speak || it.label || '', emoji: it.emoji, image: it.image });
+    msg.push({ label: it.label || '', say: it.speak || it.label || '' });
     if (msg.length > 200) msg.shift();
     renderMsg();
   }
@@ -579,7 +579,7 @@
       '<div class="btns"><button id="mExport">Save a backup file</button><button id="mImport">Load a backup file</button>' +
       '<button id="mReset" class="danger">Reset to the starter board</button></div>' +
       '<input id="mFile" type="file" accept="application/json,.json" hidden>' +
-      '<p><small>The backup holds the icons, the grid size and the screen fit.</small></p>' +
+      '<p><small>The backup holds the icons, the voice, touch and screen settings, the grid size and the screen fit.</small></p>' +
 
       '<h3>Updates</h3>' +
       '<p>Version ' + esc(BUILD) + '. The board checks for a newer version by itself and reloads when nobody is using it. <span id="mUpdV"></span></p>' +
@@ -632,7 +632,9 @@
 
     on('mExport', 'click', function () {
       var layout = { cols: settings.cols, rows: settings.rows, topOffset: settings.topOffset, fit: settings.fit };
-      var blob = new Blob([JSON.stringify(Object.assign({}, board, { layout: layout }))], { type: 'application/json' });
+      var prefs = { voice: settings.voice, rate: settings.rate, pitch: settings.pitch,
+        holdMs: settings.holdMs, homeAfter: settings.homeAfter, landscape: settings.landscape };
+      var blob = new Blob([JSON.stringify(Object.assign({}, board, { layout: layout, prefs: prefs }))], { type: 'application/json' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'talk-board-backup.json';
@@ -647,9 +649,20 @@
         var b = null;
         try { b = JSON.parse(r.result); } catch (e) { /* handled below */ }
         if (!validBoard(b)) { alert('That file is not a Talk Board backup.'); return; }
-        if (!confirm('Replace the current board with this backup?')) return;
-        var lay = b.layout;
-        delete b.layout; // belongs in the settings, not the board
+        if (!confirm(b.prefs ? 'Replace the current board, voice and touch settings with this backup?'
+          : 'Replace the current board with this backup?')) return;
+        var lay = b.layout, pr = b.prefs;
+        delete b.layout; delete b.prefs; // these belong in the settings, not the board
+        if (pr && typeof pr === 'object') {
+          // A voice this device doesn't have falls back to the device default when speaking.
+          if (typeof pr.voice === 'string') settings.voice = pr.voice;
+          [['rate', 0.5, 1.5], ['pitch', 0.5, 1.5], ['holdMs', 300, 2000]].forEach(function (r) {
+            if (typeof pr[r[0]] === 'number') settings[r[0]] = Math.max(r[1], Math.min(r[2], pr[r[0]]));
+          });
+          ['homeAfter', 'landscape'].forEach(function (k) { if (typeof pr[k] === 'boolean') settings[k] = pr[k]; });
+          applyLandscape();
+          saveSettings();
+        }
         board = b; path = [];
         migrate(board);
         if (lay && typeof lay === 'object' &&
