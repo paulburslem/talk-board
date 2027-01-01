@@ -12,7 +12,7 @@
   var CFG_HOLD_MS = 5000;
   // Version of this copy of the app. ALWAYS change this together with version.txt:
   // devices compare the two and reload themselves when they differ.
-  var BUILD = '14';
+  var BUILD = '15';
 
   var K_BOARD = 'aac.board.v1', K_SET = 'aac.settings.v1';
   var COLORS = window.AAC_COLORS;
@@ -37,7 +37,7 @@
 
   var settings = Object.assign(
     { locked: false, voice: '', rate: 0.9, pitch: 1, holdMs: 600, homeAfter: false, landscape: true,
-      cols: 9, rows: 6, topOffset: 0, fit: {} },
+      cols: 9, rows: 6, topOffset: 0, fit: {}, fullscreen: false },
     load(K_SET) || {});
   var board = load(K_BOARD);
   if (!validBoard(board)) board = window.AAC_buildDefault();
@@ -530,6 +530,26 @@
       if (r && r.then) r.then(applyLandscape, function () {}); // a real orientation lock needs full screen
     } catch (e) { /* not supported */ }
   }
+  function isFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+  function leaveFullscreen() {
+    var x = document.exitFullscreen || document.webkitExitFullscreen;
+    try { var r = x && isFullscreen() && x.call(document); if (r && r.catch) r.catch(function () {}); } catch (e) { /* ignore */ }
+  }
+  // Opened from a Home Screen icon: there are no browser bars to hide.
+  function isInstalled() {
+    return navigator.standalone === true ||
+      (!isFullscreen() && !!window.matchMedia && window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches);
+  }
+  var installed = isInstalled();
+  // A reload (or a swipe) drops full screen, and browsers only allow going back in on a tap:
+  // so the next tap on the board restores it. Not while typing, which browsers dislike in full screen.
+  function restoreFullscreen(e) {
+    if (!reqFs || installed || modal || isFullscreen() || !(settings.fullscreen || settings.locked)) return;
+    if (!e.target.closest || !e.target.closest('#grid, #topbar')) return;
+    goFullscreen();
+  }
+  window.addEventListener('pointerup', restoreFullscreen, true);
+  window.addEventListener('click', restoreFullscreen, true);
 
   function openMenu() {
     loadVoices();
@@ -551,8 +571,7 @@
       '<h3>Lock</h3>' +
       '<p>Locking switches off edit mode and this menu, and goes full screen where the device allows it.</p>' +
       '<p class="note"><b>To unlock:</b> hold the lock icon (top right) for 5 seconds.</p>' +
-      '<div class="btns"><button id="mLock" class="primary">' + (settings.locked ? '🔓 Unlock the board' : '🔒 Lock the board') + '</button>' +
-      (reqFs ? '<button id="mFs">Full screen</button>' : '') + '</div>' +
+      '<div class="btns"><button id="mLock" class="primary">' + (settings.locked ? '🔓 Unlock the board' : '🔒 Lock the board') + '</button></div>' +
 
       '<h3>Voice</h3>' +
       '<label>Voice<select id="mVoice">' + opts + '</select></label>' +
@@ -573,6 +592,8 @@
       '<p><small>Sets the top bar height, where the grid starts, and the size and spacing of the buttons, with the board visible while you adjust. Choose the columns and rows first.</small></p>' +
 
       '<h3>Screen</h3>' +
+      (reqFs && !installed ? '<label class="chk"><input id="mFs" type="checkbox"' + (settings.fullscreen ? ' checked' : '') +
+        '> Keep the board full screen. After a reload, the first tap on the board brings it back.</label>' : '') +
       '<label class="chk"><input id="mLand" type="checkbox"' + (settings.landscape ? ' checked' : '') + '> Always show the board in landscape, even when the tablet is held upright</label>' +
 
       '<h3>Board</h3>' +
@@ -604,7 +625,10 @@
       if (settings.locked) { goFullscreen(); path = []; setEdit(false); }
       else render();
     });
-    on('mFs', 'click', goFullscreen);
+    on('mFs', 'change', function (e) {
+      settings.fullscreen = e.target.checked; saveSettings();
+      if (settings.fullscreen) goFullscreen(); else leaveFullscreen();
+    });
     on('mVoice', 'change', function (e) { settings.voice = e.target.value; saveSettings(); speak('Hello, this is my voice.'); });
     on('mRate', 'input', function (e) { settings.rate = +e.target.value; labels(); saveSettings(); });
     on('mPitch', 'input', function (e) { settings.pitch = +e.target.value; labels(); saveSettings(); });
@@ -633,7 +657,7 @@
     on('mExport', 'click', function () {
       var layout = { cols: settings.cols, rows: settings.rows, topOffset: settings.topOffset, fit: settings.fit };
       var prefs = { voice: settings.voice, rate: settings.rate, pitch: settings.pitch,
-        holdMs: settings.holdMs, homeAfter: settings.homeAfter, landscape: settings.landscape };
+        holdMs: settings.holdMs, homeAfter: settings.homeAfter, landscape: settings.landscape, fullscreen: settings.fullscreen };
       var blob = new Blob([JSON.stringify(Object.assign({}, board, { layout: layout, prefs: prefs }))], { type: 'application/json' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -659,7 +683,7 @@
           [['rate', 0.5, 1.5], ['pitch', 0.5, 1.5], ['holdMs', 300, 2000]].forEach(function (r) {
             if (typeof pr[r[0]] === 'number') settings[r[0]] = Math.max(r[1], Math.min(r[2], pr[r[0]]));
           });
-          ['homeAfter', 'landscape'].forEach(function (k) { if (typeof pr[k] === 'boolean') settings[k] = pr[k]; });
+          ['homeAfter', 'landscape', 'fullscreen'].forEach(function (k) { if (typeof pr[k] === 'boolean') settings[k] = pr[k]; });
           applyLandscape();
           saveSettings();
         }
