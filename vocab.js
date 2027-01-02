@@ -1,4 +1,4 @@
-/* Default vocabulary. Edit freely — or edit on the device (hold Setup + tap an icon).
+/* Default vocabulary. Edit freely — or edit on the device (hold Setup for 5 seconds, then hold an icon).
    Every icon says the word shown on it. Compact format for sub-grids:  "emoji Label|emoji Label|..."  */
 (function () {
   'use strict';

@@ -12,7 +12,7 @@
   var CFG_HOLD_MS = 5000;
   // Version of this copy of the app. ALWAYS change this together with version.txt:
   // devices compare the two and reload themselves when they differ.
-  var BUILD = '17';
+  var BUILD = '18';
 
   var K_BOARD = 'aac.board.v1', K_SET = 'aac.settings.v1';
   var COLORS = window.AAC_COLORS;
@@ -198,7 +198,7 @@
   }
   function cellEl(i) { return grid.children[i]; }
 
-  /* ---------------- Setup icon: hold 5 s for edit mode / chord to edit ---------------- */
+  /* ---------------- Setup icon: hold 5 s for edit mode ---------------- */
   function holdTick() {
     var t = Date.now() - cfg.start, left = Math.max(1, Math.ceil((CFG_HOLD_MS - t) / 1000));
     holdtext.textContent = 'Hold for ' + left + ' second' + (left === 1 ? '' : 's') + ' to edit';
@@ -225,12 +225,6 @@
     holdmsg.hidden = true;
     setupBtn.classList.remove('holding');
   }
-  // Another cell was pressed while Setup is held down.
-  function chord(i) {
-    if (isReserved(i)) return;
-    cfgUp();
-    openEditor(i);
-  }
 
   /* ---------------- pointer handling (multi-touch) ---------------- */
   grid.addEventListener('pointerdown', function (e) {
@@ -240,7 +234,6 @@
     var i = +el.dataset.i;
     var p = { i: i, el: el, consumed: false, timer: null };
     ptrs.set(e.pointerId, p);
-    if (cfg.held) { p.consumed = true; chord(i); return; }
 
     var reserved = isReserved(i), it = reserved ? null : cells()[i];
 
